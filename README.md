@@ -32,7 +32,7 @@ winget: [uv](https://docs.astral.sh/uv/) (which sets up Python privately), [FFmp
 [Czkawka](https://github.com/qarmin/czkawka).
 
 | Step | Script | Changes files? |
-|---|---|---|
+| --- | --- | --- |
 | 1. Sort loose files into year folders | `organize.py` | Moves, after asking |
 | 2. Scan and write a report | `cull.py` | No |
 | 3. Review in the browser | `review.py` | Moves ticked files to quarantine, with undo |
@@ -53,7 +53,9 @@ Scores are cached, so later scans only process new or moved files. Cutoffs are a
 
 For anyone whose Google Photos holds the same original files as the scanned folder, wherever that folder lives.
 
-    uv run google_photos.py QUARANTINEDIR LIBRARYDIR
+```shell
+uv run google_photos.py QUARANTINEDIR LIBRARYDIR
+```
 
 This copies a script to the clipboard. Open photos.google.com, press F12, paste it into the Console and use the panel:
 **Check** only looks, **Trash 10** is a trial run, **Trash all** does the rest and **Put back** restores them.
@@ -68,20 +70,27 @@ This copies a script to the clipboard. Open photos.google.com, press F12, paste 
 
 Install [mise](https://mise.jdx.dev), then in this folder:
 
-    mise trust
-    mise install     # the exact tool versions, only for this folder
-    mise run check   # everything CI runs: Ruff, Biome and the tests
-    mise run fix     # format, and fix what can be fixed automatically
-    mise run test -k browser   # only some of the tests
+```shell
+mise trust
+mise install     # the exact tool versions, only for this folder
+mise run lint    # the quick checks: Ruff, Biome, markdownlint and the lock file
+mise run check   # everything CI runs: the quick checks and the tests
+mise run fix     # format, and fix what can be fixed automatically
+mise run test -k browser   # only some of the tests
+```
 
 The Python files do the work; the review page is in `web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
-JavaScript, with no build step). pnpm installs Biome and nothing else. One test opens the page in Microsoft Edge.
+JavaScript, with no build step). pnpm installs only Biome and markdownlint. One test opens the page in Microsoft Edge.
+
+Running any of the checks once also switches on a pre-commit hook, which runs `mise run lint` before each commit.
 
 ## Releasing
 
 Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the check to pass, then:
 
-    gh release create v0.2.0 --generate-notes
+```shell
+gh release create v0.2.0 --generate-notes
+```
 
 ## Licence
 

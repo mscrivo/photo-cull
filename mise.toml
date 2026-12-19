@@ -12,14 +12,14 @@ description = "Everything CI runs"
 depends = ["lint", "test"]
 
 [tasks.lint]
-description = "Check formatting and common mistakes"
+description = "The quick checks, also run before each commit"
 depends = ["packages"]
-run = ["ruff check", "ruff format --check", "pnpm exec biome ci --error-on-warnings"]
+run = ["ruff check", "ruff format --check", "pnpm exec biome ci --error-on-warnings", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
 
 [tasks.fix]
 description = "Format the code and fix what can be fixed automatically"
 depends = ["packages"]
-run = ["ruff format", "ruff check --fix", "ruff format", "pnpm exec biome check --write"]
+run = ["ruff format", "ruff check --fix", "ruff format", "pnpm exec biome check --write", "pnpm exec markdownlint-cli2 --fix"]
 
 [tasks.test]
 description = "Run the tests, or some of them: mise run test -k browser"
@@ -27,4 +27,5 @@ run = "uv run --locked --group test pytest -q"
 
 [tasks.packages]
 hide = true
-run = "pnpm install --frozen-lockfile --silent"
+# also switches on the pre-commit hook in .githooks
+run = ["git config core.hooksPath .githooks", "pnpm install --frozen-lockfile --silent"]

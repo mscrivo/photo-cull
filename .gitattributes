@@ -2,7 +2,9 @@
 # kept byte for byte: cmd needs CRLF, including in the zip GitHub makes for a release
 *.cmd -text
 # left out of the release zip: only for development, and mise would refuse to start uv beside an untrusted mise.toml
+.githooks export-ignore
 .github export-ignore
+.markdownlint-cli2.jsonc export-ignore
 biome.json export-ignore
 mise.toml export-ignore
 package.json export-ignore
