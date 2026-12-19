@@ -1,9 +1,6 @@
 """Moves, refusals and undo on throwaway files."""
 
 import json
-import os
-import subprocess
-import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -13,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 from PIL import ImageFilter
+from playwright.sync_api import expect, sync_playwright
 
 import cull
 from review import NothingLeft, Review, digest, serve
@@ -200,19 +198,87 @@ def test_better_shot(tmp_path):
     assert r.better(P["10.00.00"]) == [] and r.page("poor", "t").count(" checked>") == 0
 
 
-def test_in_browser():
-    """The template, script and styles fit together, and the security policy lets them load."""
-    edge = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/Edge/Application/msedge.exe"
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:  # Edge can hold on to its profile for a moment
-        t = Path(t).resolve()
-        (t / "in").mkdir()
-        photo = t / "in" / "{{x}}&'.jpg"
-        photo.write_bytes(b"x")
-        save_report(t / "rep", {photo: {}}, poor={str(photo): ["very dark"]})
-        r = Review(t / "rep", t / "q")
-        with serving(r) as base:
-            args = ["--headless=new", "--disable-gpu", f"--user-data-dir={t / 'profile'}", "--dump-dom"]
-            edge_run = subprocess.run([edge, *args, f"{base}/?s=poor"], capture_output=True, timeout=60)
-        dom = edge_run.stdout.decode("utf-8")
-        assert '<button id="go">Keep all and finish</button>' in dom, dom
-        assert "{{x}}&amp;'.jpg" in dom, "the file name was not shown as plain text"
+def test_in_browser(tmp_path):
+    """Click through the page in Edge, and check what happens to the files."""
+    t = tmp_path.resolve()
+    src = t / "in"
+    src.mkdir()
+    a, b, poor = src / "a.jpg", src / "b.jpg", src / "{{x}}&'.jpg"
+    for n, p in enumerate((a, b, poor)):
+        scene(n).resize((400, 300)).save(p)
+    group = {"kind": "exact", "keep": str(a), "rejects": [{"path": str(b), "why": "identical file"}]}
+    save_report(t / "rep", {p: {"w": 400, "h": 300} for p in (a, b, poor)}, [group], {str(poor): ["very dark"]})
+    cull.thumb_path(str(a), t / "rep").parent.mkdir()
+    for p in (a, b, poor):
+        cull.thumb(str(p), t / "rep")
+
+    def there():
+        return (a.exists(), b.exists())
+
+    with (
+        serving(Review(t / "rep", t / "q")) as base,
+        sync_playwright() as p,
+        p.chromium.launch(channel="msedge") as edge,
+    ):
+        page = edge.new_page()
+        page.set_default_timeout(10_000)
+        problems = []
+        page.on("pageerror", lambda e: problems.append(str(e)))
+
+        def logged(m):
+            if m.type == "error" and not m.location["url"].endswith("/favicon.ico"):  # there is no tab icon
+                problems.append(m.text)
+
+        page.on("console", logged)
+        go, boxes, message = page.locator("#go"), page.locator("main input"), page.locator("#message")
+
+        page.goto(f"{base}/?s=poor")
+        expect(page.locator("figure")).to_contain_text("{{x}}&'.jpg")  # file names are shown as plain text
+        expect(go).to_have_text("Keep all and finish")  # there is no better shot
+
+        page.goto(f"{base}/?s=exact")
+        expect(go).to_have_text("Remove 1 file and finish")
+        page.locator("figure img").first.click()
+        expect(go).to_have_text("Remove 2 files and finish")
+        page.once("dialog", lambda d: d.dismiss())  # "Remove every photo in them?"
+        go.click()
+        expect(message).to_have_text("Nothing moved.")
+        assert there() == (True, True)
+        assert len(problems) == 1 and "409" in problems.pop()  # the browser logs the server's refusal
+
+        page.locator(".compare").click()  # the full-screen viewer, working the same checkboxes
+        cells = page.locator("#grid .cell button")
+        expect(cells).to_have_text(["1: Remove", "2: Remove"])
+        expect(page.locator("#position")).to_have_text("1 of 1 - removing all of them")
+        page.keyboard.press("1")
+        expect(cells).to_have_text(["1: Keep", "2: Remove"])
+        expect(page.locator("#position")).to_have_text("1 of 1")
+        picture = page.locator("#grid img").first
+        expect(picture).to_have_js_property("naturalWidth", 400)  # full size, not the thumbnail
+        picture.click()
+        expect(picture).to_have_css("transform", "matrix(4, 0, 0, 4, 0, 0)")
+        page.keyboard.press("Escape")
+        expect(page.locator("#viewer")).to_be_hidden()
+        expect(boxes.first).not_to_be_checked()
+
+        go.click()
+        expect(page.locator("main")).to_have_text("Nothing left to review here.")
+        assert there() == (True, False)
+        page.locator("#undo").click()
+        expect(boxes).to_have_count(2)
+        assert there() == (True, True)
+
+        page.locator("figure img").first.click()
+        page.once("dialog", lambda d: d.accept())
+        go.click()
+        expect(page.locator("main")).to_have_text("Nothing left to review here.")
+        assert there() == (False, False)
+        assert len(problems) == 1 and "409" in problems.pop()
+
+        page.get_by_role("link", name="Quarantine (2)").click()
+        expect(go).to_be_disabled()
+        page.locator("figure", has_text="b.jpg").locator("img").click()
+        expect(go).to_have_text("Put back 1 file")
+        go.click()
+        expect(page.locator("figure")).to_have_count(1)
+        assert there() == (False, True) and not problems, problems

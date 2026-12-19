@@ -1,19 +1,39 @@
 // The review page: ticking pictures, the buttons in the footer and the full-screen viewer.
 // The server puts what this needs in data- attributes; see review.html.
+// Plain JavaScript, so there is no build step. The types in the comments are checked by `mise run lint`.
 
-const $ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const byId = (id) => document.getElementById(id);
+/**
+ * @template {HTMLElement} [T=HTMLElement]
+ * @param {string} selector
+ * @param {ParentNode} root
+ * @returns {T[]}
+ */
+const $ = (selector, root = document) => [.../** @type {NodeListOf<T>} */ (root.querySelectorAll(selector))];
+const $inputs = /** @type {typeof $<HTMLInputElement>} */ ($);
+const $buttons = /** @type {typeof $<HTMLButtonElement>} */ ($);
+
+/** An element that is on every page. @param {string} id */
+function byId(id) {
+  const element = document.getElementById(id);
+  if (!element) throw Error(`#${id} is missing from review.html`);
+  return element;
+}
+
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
+ */
 const create = (tag, className = '', text = '') =>
   Object.assign(document.createElement(tag), { className, textContent: text });
 
-const { kind, token, lastPage } = document.body.dataset;
+const { kind, token = '', lastPage } = document.body.dataset;
 const inQuarantine = kind === 'quarantine';
 const message = byId('message');
-const go = byId('go'); // missing when there is nothing to show
+const go = $buttons('#go').at(0); // missing when there is nothing to show
 
 // --- ticking and the footer
 
-const ticked = () => $('input:checked').map((box) => box.dataset.path);
+const ticked = () => $inputs('input:checked').map((box) => box.dataset.path);
 
 function refresh() {
   if (kind === 'exact' || kind === 'similar') {
@@ -30,6 +50,11 @@ function refresh() {
   }
 }
 
+/**
+ * @param {string} url
+ * @param {object} body
+ * @returns {Promise<{ moved: number, failed: string[] }>}
+ */
 async function post(url, body) {
   const response = await fetch(url, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify(body) });
   const answer = await response.json();
@@ -37,22 +62,26 @@ async function post(url, body) {
   return answer;
 }
 
-/** Sends a change, then reloads to show what is left. The server may ask for confirmation first. */
+/**
+ * Sends a change, then reloads to show what is left. The server may ask for confirmation first.
+ * @param {string} url
+ * @param {object} body
+ */
 async function act(url, body) {
-  for (const button of $('footer button')) button.disabled = true;
+  for (const button of $buttons('footer button')) button.disabled = true;
   message.textContent = 'Working…';
   try {
     const { moved, failed } = await post(url, body);
     if (failed.length) alert(`Moved ${moved}. Could not move:\n${failed.join('\n')}`);
     scrollTo(0, 0);
     location.reload();
-  } catch (error) {
+  } catch (/** @type {any} */ error) {
     if (error.confirm && confirm(error.message)) {
       await act(url, { ...body, remove_all: true });
       return;
     }
     message.textContent = error.confirm ? 'Nothing moved.' : error.message;
-    for (const button of $('footer button')) button.disabled = false;
+    for (const button of $buttons('footer button')) button.disabled = false;
     refresh();
   }
 }
@@ -64,11 +93,11 @@ go?.addEventListener('click', () => {
   if (inQuarantine) act('/restore', { ticked: ticked() });
   else act('/move', { keys: $('.group').map((group) => group.dataset.key), ticked: ticked() });
 });
-byId('untick')?.addEventListener('click', () => {
-  for (const box of $('input:checked')) box.checked = false;
+document.getElementById('untick')?.addEventListener('click', () => {
+  for (const box of $inputs('input:checked')) box.checked = false;
   refresh();
 });
-byId('undo')?.addEventListener('click', () => act('/undo', {}));
+document.getElementById('undo')?.addEventListener('click', () => act('/undo', {}));
 for (const button of $('.open')) {
   button.addEventListener('click', () =>
     post('/open', { path: button.dataset.path }).catch((error) => {
@@ -79,15 +108,16 @@ for (const button of $('.open')) {
 
 // --- the full-screen viewer
 
-const viewer = byId('viewer');
+const viewer = /** @type {HTMLDialogElement} */ (byId('viewer'));
 const grid = byId('grid');
 const groups = $('.group');
 let current = 0;
 
+/** @param {HTMLElement} figure */
 const fullSize = (figure) => `/full/${figure.dataset.id}`;
 
 function clearGrid() {
-  for (const video of $('video', grid)) {
+  for (const video of grid.querySelectorAll('video')) {
     video.removeAttribute('src'); // stops the download
     video.load();
   }
@@ -100,7 +130,11 @@ function showPosition() {
   byId('position').textContent = `${current + 1} of ${groups.length}${emptied}`;
 }
 
-/** One picture with its keep/remove button, which works the checkbox on the page behind. */
+/**
+ * One picture with its keep/remove button, which works the checkbox on the page behind.
+ * @param {HTMLElement} figure
+ * @param {number} number
+ */
 function makeCell(figure, number) {
   const { info, video } = figure.dataset;
   const cell = create('div', 'cell');
@@ -133,6 +167,7 @@ function makeCell(figure, number) {
   return cell;
 }
 
+/** @param {number} index */
 function show(index) {
   if (index < 0) return;
   if (index >= groups.length) {
@@ -153,9 +188,9 @@ function show(index) {
   }
 }
 
-/** Zooms every picture around the spot the mouse points at in one of them. */
+/** Zooms every picture around the spot the mouse points at in one of them. @param {MouseEvent} event */
 function aimZoom(event) {
-  const picture = event.target.closest('.picture');
+  const picture = /** @type {Element} */ (event.target).closest('.picture');
   if (!picture) return;
   const area = picture.getBoundingClientRect();
   const x = ((event.clientX - area.left) / area.width) * 100;
@@ -164,7 +199,7 @@ function aimZoom(event) {
 }
 
 groups.forEach((group, i) => {
-  group.querySelector('.compare').addEventListener('click', () => {
+  group.querySelector('.compare')?.addEventListener('click', () => {
     viewer.showModal();
     show(i);
   });
@@ -177,7 +212,7 @@ viewer.addEventListener('close', () => {
   groups[current].scrollIntoView({ block: 'center' });
 });
 grid.addEventListener('click', (event) => {
-  if (event.target.tagName !== 'IMG') return;
+  if (!(event.target instanceof HTMLImageElement)) return;
   grid.classList.toggle('zoomed');
   aimZoom(event);
 });
@@ -185,10 +220,10 @@ grid.addEventListener('mousemove', (event) => {
   if (grid.classList.contains('zoomed')) aimZoom(event);
 });
 viewer.addEventListener('keydown', (event) => {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.target.tagName === 'VIDEO') return;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.target instanceof HTMLVideoElement) return;
   if (event.key === 'ArrowRight') show(current + 1);
   else if (event.key === 'ArrowLeft') show(current - 1);
-  else if (/^[1-9]$/.test(event.key)) $('.cell button', grid)[event.key - 1]?.click();
+  else if (/^[1-9]$/.test(event.key)) $('.cell button', grid)[Number(event.key) - 1]?.click();
   else return;
   event.preventDefault();
 });

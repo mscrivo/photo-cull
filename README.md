@@ -73,14 +73,15 @@ Install [mise](https://mise.jdx.dev), then in this folder:
 ```shell
 mise trust
 mise install     # the exact tool versions, only for this folder
-mise run lint    # the quick checks: Ruff, Biome, markdownlint and the lock file
+mise run lint    # the quick checks: Ruff, Biome, TypeScript, markdownlint and the lock file
 mise run check   # everything CI runs: the quick checks and the tests
 mise run fix     # format, and fix what can be fixed automatically
 mise run test -k browser   # only some of the tests
 ```
 
 The Python files do the work; the review page is in `web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
-JavaScript, with no build step). pnpm installs only Biome and markdownlint. One test opens the page in Microsoft Edge.
+JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
+Two tests click through the review page and the Google Photos panel in Microsoft Edge.
 
 Running any of the checks once also switches on a pre-commit hook, which runs `mise run lint` before each commit.
 
