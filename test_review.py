@@ -119,6 +119,7 @@ def test(tmp_path):
             try:
                 return urllib.request.urlopen(urllib.request.Request(base + path, data, headers)).status
             except urllib.error.HTTPError as e:
+                e.close()
                 return e.code
 
         assert status("/") == 200 and status("/?s=poor") == 200
