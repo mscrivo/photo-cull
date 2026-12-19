@@ -1,0 +1,75 @@
+"""Choose a folder, then sort, scan and review it. Started by photo-cull.cmd.
+
+    uv run app.py [FOLDER] [--port N]
+"""
+import argparse, socket, sys
+from pathlib import Path
+
+import cull, organize, review
+
+DOCS = Path.home() / "Documents"
+REPORT, QUARANTINE = DOCS / "photo-cull-report", DOCS / "photo-cull-quarantine"
+LAST = REPORT / "last-folder.txt"
+
+
+def problem(folder):
+    """Why this folder can't be used, or None."""
+    if not folder.is_dir():
+        return f"{folder} is not a folder."
+    folder, own = folder.resolve(), (REPORT.resolve(), QUARANTINE.resolve())
+    if any(folder.is_relative_to(p) for p in own):
+        return "That is one of photo-cull's own folders. Choose the folder with your photos."
+    if any(p.is_relative_to(folder) for p in own):
+        return f"{folder} contains photo-cull's own folders in {DOCS}. Choose a folder with just your photos."
+
+
+def start_folder():
+    """Where the picker opens: the last folder used, else a likely place for photos."""
+    last = [Path(LAST.read_text("utf-8"))] if LAST.exists() else []
+    home = Path.home()
+    places = [*last, home / "Dropbox" / "Camera Uploads", home / "OneDrive" / "Pictures", home / "Pictures", home]
+    return next(p for p in places if p.is_dir())
+
+
+def pick():
+    import tkinter
+    from tkinter import filedialog, messagebox
+    root = tkinter.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)  # otherwise it can open behind the console
+    start = start_folder()
+    try:
+        while chosen := filedialog.askdirectory(parent=root, initialdir=start, mustexist=True,
+                                                title="Choose the folder with your photos"):
+            if not (why := problem(Path(chosen))):
+                return Path(chosen)
+            messagebox.showerror("photo-cull", why, parent=root)
+    finally:
+        root.destroy()
+    sys.exit("No folder chosen.")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folder", nargs="?", type=Path)
+    ap.add_argument("--port", type=int, default=review.PORT)
+    ap.add_argument("--version", action="version", version=cull.VERSION)
+    a = ap.parse_args(argv)
+    with socket.socket() as s:  # a new scan would replace the report under an open review
+        if s.connect_ex(("127.0.0.1", a.port)) == 0:
+            sys.exit("A review is already open. Close its window first, then try again.")
+    if a.folder and (why := problem(a.folder)):
+        sys.exit(why)
+    folder = (a.folder or pick()).resolve()
+    REPORT.mkdir(parents=True, exist_ok=True)
+    LAST.write_text(str(folder), "utf-8")
+    print(f"photo-cull {cull.VERSION}\nPhotos: {folder}\n")
+    organize.main([str(folder)])
+    print("\nScanning. The first time can take a while; this changes nothing.", flush=True)
+    cull.main([str(folder), "-o", str(REPORT)])
+    print("\nOpening the review in your browser. Keep this window open until you're done.", flush=True)
+    review.main([str(REPORT), "-q", str(QUARANTINE), "-p", str(a.port)])
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,14 @@
+__pycache__/
+# never commit scan output or media
+report.*
+cache.json
+log.json
+thumbs/
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.mp4
+*.mov
+.venv/
+!docs/*.jpg

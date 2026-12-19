@@ -1,0 +1,2 @@
+# kept byte for byte: cmd needs CRLF, including in the zip GitHub makes for a release
+*.cmd -text

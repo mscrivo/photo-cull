@@ -1,0 +1,12 @@
+[project]
+name = "photo-cull"
+version = "0.1.0"
+description = "Find, review and quarantine duplicate and poor-quality photos and videos, locally"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["numpy>=2", "pillow>=12", "pillow-heif>=1"]
+
+[tool.uv]
+package = false
+# The Microsoft Store's Python can fail with "Access is denied" when scanning in parallel, so never borrow the PC's own
+python-preference = "only-managed"

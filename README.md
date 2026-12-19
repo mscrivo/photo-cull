@@ -1,0 +1,89 @@
+# photo-cull
+
+Finds duplicate, near-duplicate and poor-quality photos and videos, then lets you review and quarantine them.
+Everything runs locally: no photos leave the computer.
+
+![Comparing three similar shots side by side](docs/compare.jpg)
+
+It won't suggest removing a blurry photo if it's the only one you have of that moment:
+
+![A blurry photo next to the sharper shot that stays, and another kept because there is no better one](docs/poor.jpg)
+
+Nothing is deleted. Skim what you removed and put anything back:
+
+![The quarantine page](docs/quarantine.jpg)
+
+## Install (Windows 10 or 11)
+
+Open **PowerShell** from the Start menu, paste this line and press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.ps1 | iex
+```
+
+This downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) and adds **photo-cull** to your
+desktop and Start menu. Run the same line again to update. To uninstall, delete the two shortcuts and
+`%LOCALAPPDATA%\Programs\photo-cull`.
+
+## Run
+
+Start **photo-cull** and choose your photo folder. The first time, it lists the free tools it needs and installs them with
+winget: [uv](https://docs.astral.sh/uv/) (which sets up Python privately), [FFmpeg](https://ffmpeg.org/) and
+[Czkawka](https://github.com/qarmin/czkawka).
+
+| Step | Script | Changes files? |
+|---|---|---|
+| 1. Sort loose files into year folders | `organize.py` | Moves, after asking |
+| 2. Scan and write a report | `cull.py` | No |
+| 3. Review in the browser | `review.py` | Moves ticked files to quarantine, with undo |
+
+Nothing is ever deleted. Output goes to `Documents\photo-cull-report` and `Documents\photo-cull-quarantine`.
+If your photos sync to Dropbox, OneDrive or similar, moving a file to quarantine removes it there too. Empty the quarantine folder yourself once you're sure.
+
+In the review page, **Compare** shows a group full screen: arrow keys change group, 1-9 keep/remove, click to zoom all
+photos at the same spot. Removing every photo in a group asks for confirmation.
+Poor-quality photos start ticked only if a sharper shot of the same scene is staying; it is shown beside them.
+The **Quarantine** tab shows everything removed so far, to skim and put back.
+
+Reads JPG, PNG, GIF, HEIC, MP4 and MOV. A Live Photo's picture and video are kept, removed and put back together.
+
+Scores are cached, so later scans only process new or moved files. Cutoffs are at the top of `cull.py`.
+
+## Optional: also remove them from Google Photos
+
+For anyone whose Google Photos holds the same original files as the scanned folder, wherever that folder lives.
+
+    uv run google_photos.py QUARANTINEDIR LIBRARYDIR
+
+This copies a script to the clipboard. Open photos.google.com, press F12, paste it into the Console and use the panel:
+**Check** only looks, **Trash 10** is a trial run, **Trash all** does the rest and **Put back** restores them.
+
+- Matches byte-identical files only. Copies that Google or another service changed are reported as not found.
+- Files whose identical copy is still in the library are left out, because Google stores identical files once.
+- Deleting on the web can also delete the copy on phones that back up to the account.
+- Google has no official way to do this. The script uses undocumented web requests, worked out by
+  [Google Photos Toolkit](https://github.com/xob0t/Google-Photos-Toolkit) (MIT), and may stop working at any time.
+
+## Test
+
+    for %t in (test_*.py) do uv run %t
+
+## Releasing
+
+Set `version` in `pyproject.toml`, run `uv lock`, commit and push, then:
+
+    gh release create v0.1.0 --generate-notes
+
+## Licence
+
+[MIT](LICENSE). FFmpeg, Czkawka and uv are installed separately under their own licences.
+
+## Screenshot photos
+
+All CC0 from Wikimedia Commons, some blurred or cropped for the demo:
+[Sunflower field at sunset](https://commons.wikimedia.org/wiki/File:Sunflower_field_at_sunset.jpg),
+[Sunflower field in late afternoon sun with cloudy sky in Munich, Germany](https://commons.wikimedia.org/wiki/File:Sunflower_field_in_late_afternoon_sun_with_cloudy_sky_in_Munich,_Germany.jpg),
+[Big Sunflower waiting for a Visitor](https://commons.wikimedia.org/wiki/File:Big_Sunflower_waiting_for_a_Visitor.jpg),
+[Boats-sailboats-harbor-harbour (23697998574)](https://commons.wikimedia.org/wiki/File:Boats-sailboats-harbor-harbour_(23697998574).jpg),
+[Cobourg Harbour, July 2018 (8)](https://commons.wikimedia.org/wiki/File:Cobourg_Harbour,_July_2018_(8).jpg),
+[Coffee steaming in a mug](https://commons.wikimedia.org/wiki/File:Coffee_steaming_in_a_mug.jpg).
