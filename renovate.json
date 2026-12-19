@@ -1,4 +1,43 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"]
+  "extends": ["config:recommended"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "uv in the Linux installer",
+      "managerFilePatterns": ["/^install\\.sh$/"],
+      "matchStrings": ["uv_version=(?<currentValue>\\S+)"],
+      "depNameTemplate": "astral-sh/uv",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Czkawka in the Linux installer, with the checksum for each processor",
+      "managerFilePatterns": ["/^install\\.sh$/"],
+      "matchStrings": ["czkawka='(?<currentValue>\\S+) (?<currentDigest>[a-f0-9]{64})'"],
+      "depNameTemplate": "qarmin/czkawka",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "customType": "regex",
+      "description": "FFmpeg in the Linux installer, with the checksum for each processor",
+      "managerFilePatterns": ["/^install\\.sh$/"],
+      "matchStrings": ["ffmpeg='(?<currentValue>\\S+) (?<currentDigest>[a-f0-9]{64})'"],
+      "depNameTemplate": "jellyfin/jellyfin-ffmpeg",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Keep mise.toml and the Linux installer on the same version",
+      "matchPackageNames": ["qarmin/czkawka"],
+      "groupName": "Czkawka"
+    },
+    {
+      "description": "Keep mise.toml and the Linux installer on the same version",
+      "matchPackageNames": ["astral-sh/uv"],
+      "groupName": "uv"
+    }
+  ]
 }
