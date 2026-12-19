@@ -103,7 +103,7 @@ Running any of the checks once also switches on a pre-commit hook, which runs `m
 Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the check to pass, then:
 
 ```shell
-gh release create v0.3.0 --generate-notes
+gh release create v0.4.0 --generate-notes
 ```
 
 ## Licence
