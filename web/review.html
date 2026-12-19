@@ -56,9 +56,9 @@
     <span id="message" role="status"></span>
     <span>
       {%- if kind == "quarantine" %}
-      {% if page_no > 1 %}<a href="/?s=quarantine&amp;n={{ page_no - 2 }}">&larr; Newer</a>{% endif %}
+      {% if page_no > 1 %}<a href="/?s=quarantine&amp;n={{ page_no - 1 }}">&larr; Newer</a>{% endif %}
       Page {{ page_no }} of {{ pages }}
-      {% if page_no < pages %}<a href="/?s=quarantine&amp;n={{ page_no }}">Older &rarr;</a>{% endif %}
+      {% if page_no < pages %}<a href="/?s=quarantine&amp;n={{ page_no + 1 }}">Older &rarr;</a>{% endif %}
       {% elif left %}
       <progress max="{{ total }}" value="{{ total - left }}"></progress>
       {{ "Last page" if page_no == pages else "Page %d of %d"|format(page_no, pages) }} ({{ left }} left)

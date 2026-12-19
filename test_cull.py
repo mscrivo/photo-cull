@@ -3,11 +3,11 @@
 import json
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+import pytest
+from PIL import ExifTags, Image, ImageFilter
 
 import cull
 
@@ -22,106 +22,81 @@ def scene(seed):
 
 
 def video(path, src, seconds):
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"{src}:d={seconds}",
-            "-g",
-            "15",
-            "-pix_fmt",
-            "yuv420p",
-            str(path),
-        ],
-        check=True,
-    )
+    encode = f"ffmpeg -v error -y -f lavfi -i {src}:d={seconds} -g 15 -pix_fmt yuv420p"
+    subprocess.run([*encode.split(), path], check=True)
 
 
-def test():
-    with tempfile.TemporaryDirectory() as t:
-        d, out = Path(t).resolve() / "in", Path(t).resolve() / "out"
-        (d / "album").mkdir(parents=True)
-        a, b = scene(1), scene(2)
-        a.save(d / "a.jpg", quality=95)
-        shutil.copy2(d / "a.jpg", d / "album" / "a.jpg")
-        a.resize((800, 600)).save(d / "a_small.jpg")
-        b.save(d / "fine.jpg")
-        scene(3).filter(ImageFilter.GaussianBlur(12)).save(d / "blurry.jpg")
-        bokeh = scene(4)
-        soft = bokeh.filter(ImageFilter.GaussianBlur(12))
-        soft.paste(bokeh.crop((500, 300, 1100, 900)), (500, 300))
-        soft.save(d / "bokeh.jpg")
-        scene(5).point(lambda v: v // 12).save(d / "dark.jpg")
-        (d / "broken.jpg").write_bytes((d / "fine.jpg").read_bytes()[:20000])
-        video(d / "ok.mp4", "testsrc2=s=640x480", 5)
-        video(d / "short.mp4", "testsrc=s=640x480", 1)
-        video(d / "black.mp4", "color=black:s=640x480", 5)
-        video(d / "frozen.mp4", "smptebars=s=640x480", 5)
-        (d / "broken.mp4").write_bytes(b"not a video")
-        before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}
-
-        cull.main([str(d), "-o", str(out)])
-        r = json.loads((out / "report.json").read_text("utf-8"))
-
-        def name(p):
-            return Path(p).relative_to(d).as_posix()
-
-        poor = {name(p): w for p, w in r["poor"].items()}
-        exact = [
-            (name(g["keep"]), [name(x["path"]) for x in g["rejects"]]) for g in r["groups"] if g["kind"] == "exact"
-        ]
-        similar = [
-            (name(g["keep"]), [name(x["path"]) for x in g["rejects"]]) for g in r["groups"] if g["kind"] == "similar"
-        ]
-        assert exact == [("album/a.jpg", ["a.jpg"])], exact
-        assert ("album/a.jpg", ["a_small.jpg"]) in similar, similar
-        assert poor["blurry.jpg"] == ["blurry"] and poor["dark.jpg"] == ["very dark"], poor
-        assert poor["broken.jpg"] == poor["broken.mp4"] == ["damaged or unreadable"], poor
-        assert poor["black.mp4"] == ["mostly black"] and poor["short.mp4"][0].startswith("very short"), poor
-        assert "frozen picture" in poor["frozen.mp4"], poor
-        assert not {"fine.jpg", "bokeh.jpg", "ok.mp4", "album/a.jpg"} & set(poor), poor
-        assert before == {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}, "scan changed the input"
-        try:
-            cull.main([str(d), "-o", str(d / "out")])
-            raise AssertionError("accepted an output folder inside the input")
-        except SystemExit:
-            pass
+def scan(folder, out):
+    """Run cull.py. -> its report, and a function that shortens the paths in it"""
+    cull.main([str(folder), "-o", str(out)])
+    report = json.loads((out / "report.json").read_text("utf-8"))
+    return report, lambda p: Path(p).relative_to(folder).as_posix()
 
 
-def test_heic():
-    with tempfile.TemporaryDirectory() as t:
-        d, out = Path(t).resolve() / "in", Path(t).resolve() / "out"
-        (d / "copy").mkdir(parents=True)
-        ex = Image.Exif()
-        ex.get_ifd(0x8769)[36867] = "2024:05:06 07:08:09"
-        scene(1).save(d / "IMG_1.HEIC", exif=ex, quality=90)
-        scene(1).resize((800, 600)).save(d / "sent.jpg")
-        video(d / "IMG_1.MOV", "testsrc=s=640x480", 1)  # Live Photo: short, same name
-        shutil.copy2(d / "IMG_1.HEIC", d / "copy" / "IMG_1.HEIC")  # its photo alone, filed deeper
-        scene(2).filter(ImageFilter.GaussianBlur(12)).save(d / "IMG_2.heic")
-        scene(3).save(d / "IMG_3.heic")
-        video(d / "IMG_3.mov", "testsrc2=s=640x480", 8)  # real video, same name
-        (d / "bad.heic").write_bytes(b"nope")
-        cull.main([str(d), "-o", str(out)])
-        r = json.loads((out / "report.json").read_text("utf-8"))
+def grouped(report, kind, name):
+    return [(name(g["keep"]), [name(r["path"]) for r in g["rejects"]]) for g in report["groups"] if g["kind"] == kind]
 
-        def name(p):
-            return Path(p).relative_to(d).as_posix()
 
-        got = {(g["kind"], name(g["keep"]), *(name(x["path"]) for x in g["rejects"])) for g in r["groups"]}
-        assert got == {("exact", "IMG_1.HEIC", "copy/IMG_1.HEIC"), ("similar", "IMG_1.HEIC", "sent.jpg")}, got
-        assert {name(p): w for p, w in r["poor"].items()} == {
-            "bad.heic": ["damaged or unreadable"],
-            "IMG_2.heic": ["blurry"],
-        }, r["poor"]
-        assert {name(p): name(v) for p, v in r["live"].items()} == {"IMG_1.HEIC": "IMG_1.MOV"}, r["live"]
-        assert r["files"][str(d / "IMG_1.HEIC")]["capture_time"] == "2024:05:06 07:08:09"
-        assert str(d / "IMG_3.mov") in r["files"] and len(list((out / "heic-previews").iterdir())) == 4
+def test(tmp_path):
+    d, out = tmp_path.resolve() / "in", tmp_path.resolve() / "out"
+    (d / "album").mkdir(parents=True)
+    a, b = scene(1), scene(2)
+    a.save(d / "a.jpg", quality=95)
+    shutil.copy2(d / "a.jpg", d / "album" / "a.jpg")
+    a.resize((800, 600)).save(d / "a_small.jpg")
+    b.save(d / "fine.jpg")
+    scene(3).filter(ImageFilter.GaussianBlur(12)).save(d / "blurry.jpg")
+    bokeh = scene(4)
+    soft = bokeh.filter(ImageFilter.GaussianBlur(12))
+    soft.paste(bokeh.crop((500, 300, 1100, 900)), (500, 300))
+    soft.save(d / "bokeh.jpg")
+    scene(5).point(lambda v: v // 12).save(d / "dark.jpg")
+    (d / "broken.jpg").write_bytes((d / "fine.jpg").read_bytes()[:20000])
+    video(d / "ok.mp4", "testsrc2=s=640x480", 5)
+    video(d / "short.mp4", "testsrc=s=640x480", 1)
+    video(d / "black.mp4", "color=black:s=640x480", 5)
+    video(d / "frozen.mp4", "smptebars=s=640x480", 5)
+    (d / "broken.mp4").write_bytes(b"not a video")
+    before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}
+
+    r, name = scan(d, out)
+    poor = {name(p): w for p, w in r["poor"].items()}
+    exact, similar = grouped(r, "exact", name), grouped(r, "similar", name)
+    assert exact == [("album/a.jpg", ["a.jpg"])], exact
+    assert ("album/a.jpg", ["a_small.jpg"]) in similar, similar
+    assert poor["blurry.jpg"] == ["blurry"] and poor["dark.jpg"] == ["very dark"], poor
+    assert poor["broken.jpg"] == poor["broken.mp4"] == ["damaged or unreadable"], poor
+    assert poor["black.mp4"] == ["mostly black"] and poor["short.mp4"][0].startswith("very short"), poor
+    assert "frozen picture" in poor["frozen.mp4"], poor
+    assert not {"fine.jpg", "bokeh.jpg", "ok.mp4", "album/a.jpg"} & set(poor), poor
+    assert before == {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}, "scan changed the input"
+    with pytest.raises(SystemExit, match="must be outside"):
+        cull.main([str(d), "-o", str(d / "out")])
+
+
+def test_heic(tmp_path):
+    d, out = tmp_path.resolve() / "in", tmp_path.resolve() / "out"
+    (d / "copy").mkdir(parents=True)
+    ex = Image.Exif()
+    ex.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2024:05:06 07:08:09"
+    scene(1).save(d / "IMG_1.HEIC", exif=ex, quality=90)
+    scene(1).resize((800, 600)).save(d / "sent.jpg")
+    video(d / "IMG_1.MOV", "testsrc=s=640x480", 1)  # Live Photo: short, same name
+    shutil.copy2(d / "IMG_1.HEIC", d / "copy" / "IMG_1.HEIC")  # its photo alone, filed deeper
+    scene(2).filter(ImageFilter.GaussianBlur(12)).save(d / "IMG_2.heic")
+    scene(3).save(d / "IMG_3.heic")
+    video(d / "IMG_3.mov", "testsrc2=s=640x480", 8)  # real video, same name
+    (d / "bad.heic").write_bytes(b"nope")
+    r, name = scan(d, out)
+    assert grouped(r, "exact", name) == [("IMG_1.HEIC", ["copy/IMG_1.HEIC"])], r["groups"]
+    assert grouped(r, "similar", name) == [("IMG_1.HEIC", ["sent.jpg"])], r["groups"]
+    assert {name(p): w for p, w in r["poor"].items()} == {
+        "bad.heic": ["damaged or unreadable"],
+        "IMG_2.heic": ["blurry"],
+    }, r["poor"]
+    assert {name(p): name(v) for p, v in r["live"].items()} == {"IMG_1.HEIC": "IMG_1.MOV"}, r["live"]
+    assert r["files"][str(d / "IMG_1.HEIC")]["capture_time"] == "2024:05:06 07:08:09"
+    assert str(d / "IMG_3.mov") in r["files"] and len(list((out / "heic-previews").iterdir())) == 4
 
 
 def test_unsure():

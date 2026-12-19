@@ -60,7 +60,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", nargs="?", type=Path)
     ap.add_argument("--port", type=int, default=review.PORT)
-    ap.add_argument("--version", action="version", version=cull.VERSION)
+    ap.add_argument("--version", action="version", version=review.VERSION)
     a = ap.parse_args(argv)
     with socket.socket() as s:  # a new scan would replace the report under an open review
         if s.connect_ex(("127.0.0.1", a.port)) == 0:
@@ -70,7 +70,7 @@ def main(argv=None):
     folder = (a.folder or pick()).resolve()
     REPORT.mkdir(parents=True, exist_ok=True)
     LAST.write_text(str(folder), "utf-8")
-    print(f"photo-cull {cull.VERSION}\nPhotos: {folder}\n")
+    print(f"photo-cull {review.VERSION}\nPhotos: {folder}\n")
     organize.main([str(folder)])
     print("\nScanning. The first time can take a while; this changes nothing.", flush=True)
     cull.main([str(folder), "-o", str(REPORT)])

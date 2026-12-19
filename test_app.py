@@ -1,5 +1,4 @@
 import socket
-import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,40 +12,39 @@ def exits(*argv):
         return str(e.code)
 
 
-def test():
-    with tempfile.TemporaryDirectory() as t:
-        home = Path(t).resolve()
-        photos = home / "Photos"
-        photos.mkdir()
-        docs = home / "Documents"
-        rep, q = docs / "photo-cull-report", docs / "photo-cull-quarantine"
-        q.mkdir(parents=True)
-        ran = []
+def test(tmp_path):
+    home = tmp_path.resolve()
+    photos = home / "Photos"
+    photos.mkdir()
+    docs = home / "Documents"
+    rep, q = docs / "photo-cull-report", docs / "photo-cull-quarantine"
+    q.mkdir(parents=True)
+    ran = []
+    with (
+        patch.multiple(app, DOCS=docs, REPORT=rep, QUARANTINE=q, LAST=rep / "last-folder.txt"),
+        patch.object(Path, "home", lambda: home),
+        patch.object(app.organize, "main", lambda a: ran.append("sort")),
+        patch.object(app.cull, "main", lambda a: ran.append("scan")),
+        patch.object(app.review, "main", lambda a: ran.append("review")),
+        socket.socket() as busy,
+    ):
+        assert app.start_folder() == home
+        assert "not a folder" in exits(home / "nope", "--port", 1)
+        assert "own folders in" in exits(home, "--port", 1) and "own folders in" in exits(docs, "--port", 1)
+        assert "own folders." in exits(q, "--port", 1)
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        assert "already open" in exits(photos, "--port", busy.getsockname()[1]) and not ran
+        answers = iter([str(docs), str(photos)])  # a folder that can't be used, then a good one
         with (
-            patch.multiple(app, DOCS=docs, REPORT=rep, QUARANTINE=q, LAST=rep / "last-folder.txt"),
-            patch.object(Path, "home", lambda: home),
-            patch.object(app.organize, "main", lambda a: ran.append("sort")),
-            patch.object(app.cull, "main", lambda a: ran.append("scan")),
-            patch.object(app.review, "main", lambda a: ran.append("review")),
-            socket.socket() as busy,
+            patch("tkinter.filedialog.askdirectory", lambda **k: next(answers)),
+            patch("tkinter.messagebox.showerror") as complaint,
         ):
-            assert app.start_folder() == home
-            assert "not a folder" in exits(home / "nope", "--port", 1)
-            assert "own folders in" in exits(home, "--port", 1) and "own folders in" in exits(docs, "--port", 1)
-            assert "own folders." in exits(q, "--port", 1)
-            busy.bind(("127.0.0.1", 0))
-            busy.listen()
-            assert "already open" in exits(photos, "--port", busy.getsockname()[1]) and not ran
-            answers = iter([str(docs), str(photos)])  # a folder that can't be used, then a good one
-            with (
-                patch("tkinter.filedialog.askdirectory", lambda **k: next(answers)),
-                patch("tkinter.messagebox.showerror") as complaint,
-            ):
-                assert app.pick() == photos and complaint.call_count == 1
-            with patch("tkinter.filedialog.askdirectory", lambda **k: ""):
-                assert exits("--port", 1) == "No folder chosen." and not ran
-            app.main([str(photos), "--port", "1"])
-            assert ran == ["sort", "scan", "review"] and app.start_folder() == photos
+            assert app.pick() == photos and complaint.call_count == 1
+        with patch("tkinter.filedialog.askdirectory", lambda **k: ""):
+            assert exits("--port", 1) == "No folder chosen." and not ran
+        app.main([str(photos), "--port", "1"])
+        assert ran == ["sort", "scan", "review"] and app.start_folder() == photos
 
 
 def test_launcher_line_endings():

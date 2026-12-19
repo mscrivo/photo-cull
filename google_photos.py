@@ -16,7 +16,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from cull import PHOTO, VIDEO
+from cull import media_in
 
 
 def fingerprint(path):
@@ -29,9 +29,8 @@ def to_trash(quarantine, library):
     log = json.loads((quarantine / "log.json").read_text("utf-8"))
     gone = [m["to"] for b in log for m in b["moves"] if os.path.exists(m["to"])]
     sizes = defaultdict(list)
-    for p in library.rglob("*"):
-        if p.suffix.lower() in PHOTO | VIDEO and p.is_file():
-            sizes[p.stat().st_size].append(p)
+    for p in media_in(library):
+        sizes[p.stat().st_size].append(p)
     if not sizes:
         raise SystemExit("No photos found in LIBRARYDIR, so kept copies can't be protected")
     # Google stores identical files once, so trashing a quarantined duplicate would lose the copy that was kept
