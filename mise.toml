@@ -2,7 +2,7 @@
 [tools]
 "github:qarmin/czkawka" = { version = "12.0.2", asset_pattern = "windows_czkawka_cli.exe", bin = "windows_czkawka_cli" }
 "github:GyanD/codexffmpeg" = { version = "9.1", asset_pattern = "ffmpeg-*-essentials_build.zip", bin_path = "ffmpeg-9.1-essentials_build/bin" }
-node = "26.13.1"
+node = "26.15.1"
 pnpm = "12.23.0"
 ruff = "0.17.8"
 uv = "0.14.0"
