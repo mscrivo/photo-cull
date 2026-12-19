@@ -17,6 +17,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
@@ -120,8 +121,33 @@ def analyze_photo(path):
     }
 
 
-def run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+def run(cmd, stderr=subprocess.PIPE):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=stderr, text=True, encoding="utf-8", errors="replace")
+
+
+def step(n, what):
+    print(f"Step {n} of 5: {what}", flush=True)
+
+
+def progress(what, results, total):
+    """Pass `results` on as they come in, with one line on screen that counts them."""
+    start = shown = time.monotonic()
+    live = sys.stdout.isatty()
+
+    def show(text, end=""):  # padded, to cover what the line said before
+        print(f"\r  {f'{what}: {text}':<60}" if live else f"  {what}: {text}", end=end, flush=True)
+
+    if live and total:
+        show(f"0 of {total}")
+    for n, result in enumerate(results, 1):
+        yield result
+        now = time.monotonic()
+        if live and now - shown > 0.2:
+            shown, left = now, (now - start) / n * (total - n)
+            about = f", about {max(1, round(left / 60))} min left" if now - start > 5 else ""
+            show(f"{n} of {total}{about}")
+    if total:
+        show(f"{total} done", "\n")
 
 
 def analyze_video(path):
@@ -226,9 +252,11 @@ def czkawka(kind, dirs, files, *extra, aliases=None):
         cmd = [exe, kind]
         for d in dirs:
             cmd += ["-d", str(d)]
-        p = run(cmd + ["-m", "1", "-N", "-W", "-C", str(out), *extra])
+        # on a terminal, czkawka shows its own progress there and clears it when done
+        stderr = None if sys.stderr.isatty() else subprocess.PIPE
+        p = run(cmd + ["-m", "1", "-N", "-W", "-C", str(out), *extra], stderr)
         if p.returncode:
-            sys.exit(f"czkawka {kind} failed ({p.returncode}):\n{p.stdout[-1000:]}{p.stderr[-1000:]}")
+            sys.exit(f"czkawka {kind} failed ({p.returncode}):\n{p.stdout[-1000:]}{(p.stderr or '')[-1000:]}")
         data = json.loads(out.read_text("utf-8")) if out.exists() else []
     groups = []
 
@@ -353,10 +381,10 @@ def thumb(path, outdir):
 
 def write_report(outdir, files, metrics, groups, poor, live):
     """Write report.json and the thumbnails review.py shows. -> summary counts"""
-    shown = {p for g in groups for p in members(g)} | set(poor)
+    shown = sorted({p for g in groups for p in members(g)} | set(poor))
     (outdir / "thumbs").mkdir(exist_ok=True)
     with ThreadPoolExecutor(8) as ex:
-        list(ex.map(lambda p: thumb(p, outdir), sorted(shown)))
+        list(progress("thumbnails", ex.map(lambda p: thumb(p, outdir), shown), len(shown)))
     rejects = {
         kind: [r["path"] for g in groups if g["kind"] == kind for r in g["rejects"]] for kind in ("exact", "similar")
     }
@@ -394,13 +422,15 @@ def score(stats, cache_file):
     todo = [p for p in stats if key[p] not in cache]
     photos = [p for p in todo if ext(p) in PHOTO]
     videos = [p for p in todo if ext(p) in VIDEO]
-    print(f"{len(stats)} files, {len(photos)} photos and {len(videos)} videos to score", flush=True)
+    step(1, f"measuring quality. {len(stats)} files, {len(todo)} of them new or changed")
     try:
         with ProcessPoolExecutor() as ex:
-            for p, m in zip(photos, ex.map(analyze_photo, photos, chunksize=8), strict=True):
+            for p, m in zip(
+                photos, progress("photos", ex.map(analyze_photo, photos, chunksize=8), len(photos)), strict=True
+            ):
                 cache[key[p]] = m
         with ThreadPoolExecutor(8) as ex:
-            for p, m in zip(videos, ex.map(analyze_video, videos), strict=True):
+            for p, m in zip(videos, progress("videos", ex.map(analyze_video, videos), len(videos)), strict=True):
                 cache[key[p]] = m
     finally:  # keep finished work if interrupted
         cache_file.write_text(json.dumps(cache), "utf-8")
@@ -412,6 +442,7 @@ def make_previews(photos, folder):
     folder.mkdir(exist_ok=True)
     with ProcessPoolExecutor() as ex:
         made = ex.map(preview, photos, [folder] * len(photos), chunksize=8)
+        made = progress("HEIC photos prepared", made, len(photos))
         previews = {small: photo for photo, small in zip(photos, made, strict=True) if small}
     for old in folder.iterdir():  # of photos that have since moved, or from scanning another folder
         if str(old) not in previews:
@@ -439,19 +470,22 @@ def main(argv=None):
     for video in live.values():  # goes wherever its photo goes
         del files[video]
 
-    print("Finding duplicates", flush=True)
+    step(2, "finding identical files")
     exact = czkawka("dup", roots, files)
+    step(3, "finding similar photos")
     heic = [p for p in files if ext(p) in HEIC and "error" not in metrics[p]]
     preview_dir = outdir / "heic-previews"
     previews = make_previews(heic, preview_dir)
     image_dirs = [*roots, preview_dir] if heic else roots
     # Triangle: the default Nearest filter misses resized copies of finely detailed photos
     similar = czkawka("image", image_dirs, files, "-z", "Triangle", "-s", str(SIMILARITY), aliases=previews)
+    step(4, "finding similar videos")
     similar += czkawka("video", roots, files)
     groups = decide(files, metrics, exact, similar, live)
     rejected = {r["path"] for g in groups for r in g["rejects"]}
     poor = {p: why for p in files if p not in rejected and (why := problems(metrics[p]))}
     poor = dict(sorted(poor.items(), key=lambda kv: metrics[kv[0]].get("sharp", -1)))
+    step(5, "preparing the review")
     print(json.dumps(write_report(outdir, files, metrics, groups, poor, live), indent=1))
     breakdown(files, metrics, groups, poor)
 
