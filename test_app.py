@@ -1,4 +1,5 @@
 import socket
+import tkinter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -43,6 +44,8 @@ def test(tmp_path):
             assert app.pick() == photos and complaint.call_count == 1
         with patch("tkinter.filedialog.askdirectory", lambda **k: ""):
             assert exits("--port", 1) == "No folder chosen." and not ran
+        with patch("tkinter.Tk", side_effect=tkinter.TclError("no display")):
+            assert "Add the folder to the command" in exits("--port", 1) and not ran
         app.main([str(photos), "--port", "1"])
         assert ran == ["scan", "review"] and app.start_folder() == photos
         app.main([str(photos), "--port", "1", "--sort-by-year"])

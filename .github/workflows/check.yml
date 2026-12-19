@@ -22,4 +22,5 @@ jobs:
           for _ in install update; do bash -s -- --yes --from "$RUNNER_TEMP/photo-cull.tar.gz" < install.sh; done
           ~/.local/bin/photo-cull --version
       - uses: jdx/mise-action@v5 # installs the tools in mise.toml
-      - run: mise run check
+      # the Linux machines have no screen, which the folder picker needs
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} mise run check
