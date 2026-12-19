@@ -76,10 +76,15 @@ def main(argv=None):
     if input("Move them? [y/N] ").strip().lower() != "y":
         print("Nothing moved.")
         return
+    moved = 0
     for src, dest in moves:
         dest.parent.mkdir(exist_ok=True)
-        os.rename(src, dest)  # on Windows this fails rather than overwrite
-    print(f"Moved {len(moves)} files.")
+        if dest.exists():  # it appeared since the plan was made, and on Linux a rename would overwrite it
+            print(f"Leaving {src.name}: {dest.parent.name} already has a file with this name")
+            continue
+        os.rename(src, dest)
+        moved += 1
+    print(f"Moved {moved} files.")
 
 
 if __name__ == "__main__":

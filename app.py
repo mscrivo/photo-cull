@@ -1,4 +1,4 @@
-"""Choose a folder, then scan and review it. Started by photo-cull.cmd.
+"""Choose a folder, then scan and review it. Started by photo-cull.cmd on Windows and photo-cull.sh on Linux.
 
 uv run app.py [FOLDER] [--sort-by-year] [--port N]
 """
@@ -40,7 +40,10 @@ def pick():
     import tkinter
     from tkinter import filedialog, messagebox
 
-    root = tkinter.Tk()
+    try:
+        root = tkinter.Tk()
+    except tkinter.TclError as e:  # Linux without a desktop, such as over SSH
+        sys.exit(f"Can't open a window to choose a folder ({e}). Add the folder to the command instead.")
     root.withdraw()
     root.attributes("-topmost", True)  # otherwise it can open behind the console
     start = start_folder()

@@ -3,7 +3,7 @@
     python cull.py DIR [DIR ...] -o OUTDIR
 
 Writes OUTDIR/report.json, thumbs/ and cache.json, for review.py to show. Never moves or deletes media.
-Needs: pillow, pillow-heif, numpy, ffmpeg/ffprobe, czkawka CLI (winget install qarmin.czkawka.cli).
+Needs: pillow, pillow-heif, numpy, ffmpeg/ffprobe, czkawka CLI. The launchers and installers provide them.
 """
 
 import argparse
@@ -217,9 +217,10 @@ def czkawka(kind, dirs, files, *extra, aliases=None):
     """-> groups of paths, spelled as in `files` (czkawka lowercases parts of Windows paths).
     `aliases` maps stand-in files to the real ones."""
     real = {os.path.normcase(p): p for p in files} | {os.path.normcase(k): v for k, v in (aliases or {}).items()}
-    exe = shutil.which("windows_czkawka_cli") or shutil.which("czkawka_cli")
+    exe = shutil.which("czkawka_cli") or shutil.which("windows_czkawka_cli")
     if not exe:
-        sys.exit("czkawka CLI not found: winget install qarmin.czkawka.cli")
+        fix = "winget install qarmin.czkawka.cli" if sys.platform == "win32" else "run photo-cull's install.sh again"
+        sys.exit(f"czkawka CLI not found: {fix}")
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "out.json"
         cmd = [exe, kind]

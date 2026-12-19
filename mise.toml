@@ -1,10 +1,15 @@
 # Everything needed to work on photo-cull: `mise install`, then `mise run check`. CI runs exactly the same.
+# On Linux, Czkawka and FFmpeg come from install.sh instead, so the tests use exactly what it installs: run it once first.
+[env]
+_.path = ["~/.local/share/photo-cull/tools"]
+
 [tools]
-"github:qarmin/czkawka" = { version = "12.0.2", asset_pattern = "windows_czkawka_cli.exe", bin = "windows_czkawka_cli" }
-"github:GyanD/codexffmpeg" = { version = "9.1", asset_pattern = "ffmpeg-*-essentials_build.zip", bin_path = "ffmpeg-9.1-essentials_build/bin" }
+"github:qarmin/czkawka" = { version = "12.0.2", os = ["windows"], asset_pattern = "windows_czkawka_cli.exe", bin = "windows_czkawka_cli" }
+"github:GyanD/codexffmpeg" = { version = "9.1", os = ["windows"], asset_pattern = "ffmpeg-*-essentials_build.zip", bin_path = "ffmpeg-9.1-essentials_build/bin" }
 node = "26.15.1"
 pnpm = "12.30.1"
 ruff = "0.17.8"
+shellcheck = "0.12.0"
 uv = "0.14.0"
 
 [tasks.check]
@@ -14,7 +19,7 @@ depends = ["lint", "test"]
 [tasks.lint]
 description = "The quick checks, also run before each commit"
 depends = ["packages"]
-run = ["ruff check", "ruff format --check", "pnpm exec biome ci --error-on-warnings", "pnpm exec tsc", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
+run = ["ruff check", "ruff format --check", "shellcheck install.sh photo-cull.sh", "pnpm exec biome ci --error-on-warnings", "pnpm exec tsc", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
 
 [tasks.fix]
 description = "Format the code and fix what can be fixed automatically"
@@ -23,7 +28,14 @@ run = ["ruff format", "ruff check --fix", "ruff format", "pnpm exec biome check 
 
 [tasks.test]
 description = "Run the tests, or some of them: mise run test -k browser"
+depends = ["browser"]
 run = "uv run --locked --group test pytest -q"
+
+[tasks.browser]
+hide = true
+# the tests use Edge on Windows
+run = "uv run --locked --group test playwright install --only-shell chromium"
+run_windows = "exit 0"
 
 [tasks.packages]
 hide = true

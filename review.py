@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import sys
 import threading
 import tomllib
@@ -78,6 +79,14 @@ def alike(a, b, shift=3):
             d = float(np.sqrt((x * x).sum() * (y * y).sum()))
             best = max(best, float((x * y).sum()) / d if d else 0.0)
     return best
+
+
+def open_file(path):
+    """Show a file in the program the user has chosen for its type."""
+    if sys.platform == "win32":
+        os.startfile(path)
+    else:
+        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class NothingLeft(ValueError):
@@ -442,7 +451,7 @@ def serve(review, port):
                 if self.path == "/restore":
                     return self.reply(200, review.restore(b["ticked"]))
                 if self.path == "/open" and digest(b["path"]) in review.ids:
-                    os.startfile(review.locate(b["path"]))
+                    open_file(review.locate(b["path"]))
                     return self.reply(200, {})
                 self.reply(404, {"error": "not found"})
             except NothingLeft as e:
@@ -454,8 +463,9 @@ def serve(review, port):
             pass
 
     class Server(ThreadingHTTPServer):
-        # Windows would otherwise let a second copy share the port, and the two would overwrite each other's log
-        allow_reuse_address = False
+        # On Windows this would let a second copy share the port, and the two would overwrite each other's log.
+        # On Linux it doesn't, and without it the port stays blocked for a minute after a review is closed.
+        allow_reuse_address = sys.platform != "win32"
 
     return Server(("127.0.0.1", port), Handler)
 
