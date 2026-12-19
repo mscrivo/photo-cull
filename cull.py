@@ -9,6 +9,7 @@ Needs: pillow, pillow-heif, numpy, ffmpeg/ffprobe, czkawka CLI (winget install q
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -16,30 +17,65 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import tomllib
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import ExifTags, Image, ImageOps
 from pillow_heif import register_heif_opener
 
-register_heif_opener()
+register_heif_opener()  # organize.py and review.py rely on this too, to open HEIC photos
 
-VERSION = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 HEIC = {".heic", ".heif"}
 PHOTO = {".jpg", ".jpeg", ".png", ".gif"} | HEIC
 VIDEO = {".mp4", ".mov"}
+MEDIA = PHOTO | VIDEO
 
 # Tuning knobs: every camera and photographer differs, so expect to adjust these.
 BLUR_CUTOFF = 60.0  # photo sharpness below this is flagged; raise to flag more
 VIDEO_BLUR_CUTOFF = 8.0  # ffmpeg blurdetect above this is flagged; lower to flag more
 SHORT_SECONDS = 2.0
+DARK_P95 = 40  # a photo is very dark if even its bright parts (95th percentile, 0-255) are below this
+BRIGHT_P5 = 235  # and blown out if even its dark parts (5th percentile) are above this
+BLACK_SHARE = 0.8  # a video is mostly black if this share of its frames is
+FROZEN_MOTION = 0.3  # a video is frozen if its frames differ by less than this
 LIVE_SECONDS = 5  # a .mov this short, named like the photo next to it, is the moving half of a Live Photo
 SIMILARITY = 30  # czkawka max difference, 0-40; lower for stricter matches
 
 CACHE_VERSION = 1  # bump when the metrics below change
+BLACK_LUMA = 24  # average brightness of a black video frame; part of the cached metrics
+
+GAPS = {60: "within a minute", 3600: "within an hour", 86400: "within a day", math.inf: "over a day apart"}
+
+
+def ext(path):
+    return Path(path).suffix.lower()
+
+
+def media_in(folder):
+    return (p for p in folder.rglob("*") if ext(p) in MEDIA and p.is_file())
+
+
+def digest(path):
+    """Short id for a path, used in thumbnail names and the review page's links."""
+    return hashlib.sha1(path.encode()).hexdigest()[:16]
+
+
+def thumb_path(path, outdir):
+    return outdir / "thumbs" / f"{digest(path)}.jpg"
+
+
+def members(group):
+    """Every path in a report group, the keeper first."""
+    return [group["keep"], *(r["path"] for r in group["rejects"])]
+
+
+def exif_taken(im):
+    """Capture date as EXIF writes it, like "2024:05:06 07:08:09", or None."""
+    taken = im.getexif().get_ifd(ExifTags.IFD.Exif).get(ExifTags.Base.DateTimeOriginal)
+    return str(taken).strip("\0 ") if taken else None
 
 
 def sharpness(gray):
@@ -52,8 +88,8 @@ def sharpness(gray):
     dy = gray[2:, 1:-1] - 2 * gray[1:-1, 1:-1] + gray[:-2, 1:-1]
     tiles = [
         min(float(tx.var()), float(ty.var()))
-        for rx, ry in zip(np.array_split(dx, 8), np.array_split(dy, 8), strict=False)
-        for tx, ty in zip(np.array_split(rx, 8, axis=1), np.array_split(ry, 8, axis=1), strict=False)
+        for rx, ry in zip(np.array_split(dx, 8), np.array_split(dy, 8), strict=True)
+        for tx, ty in zip(np.array_split(rx, 8, axis=1), np.array_split(ry, 8, axis=1), strict=True)
     ]
     return float(np.percentile(tiles, 90))
 
@@ -69,7 +105,7 @@ def analyze_photo(path):
     try:
         with Image.open(path) as im:
             w, h = im.size
-            taken = im.getexif().get_ifd(0x8769).get(36867)
+            taken = exif_taken(im)
             gray = np.asarray(load_gray(im), dtype=np.float32)
     except Exception as e:  # any decode failure means the same thing here
         return {"error": f"{type(e).__name__}: {e}"}
@@ -77,7 +113,7 @@ def analyze_photo(path):
     return {
         "w": w,
         "h": h,
-        "taken": str(taken).strip("\0 ") if taken else None,
+        "taken": taken,
         "sharp": round(sharpness(gray), 2),
         "p5": float(p5),
         "p95": float(p95),
@@ -89,20 +125,8 @@ def run(cmd):
 
 
 def analyze_video(path):
-    p = run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=width,height:format=duration:format_tags=creation_time",
-            "-of",
-            "json",
-            path,
-        ]
-    )
+    entries = "stream=width,height:format=duration:format_tags=creation_time"
+    p = run([*f"ffprobe -v error -select_streams v:0 -show_entries {entries} -of json".split(), path])
     try:
         info = json.loads(p.stdout)
         out = {
@@ -114,25 +138,12 @@ def analyze_video(path):
     except (ValueError, KeyError, IndexError):
         return {"error": p.stderr.strip()[:200] or "no readable video stream"}
     # ponytail: keyframes only (~1/s on phones), so damage between keyframes is missed; decode all if it matters
+    filters = "scale=480:-2,format=yuv420p,signalstats,blurdetect,metadata=print:file=-"
     p = run(
         [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-threads",
-            "2",
-            "-skip_frame",
-            "nokey",
-            "-i",
+            *"ffmpeg -v error -threads 2 -skip_frame nokey -i".split(),
             path,
-            "-an",
-            "-vf",
-            "scale=480:-2,format=yuv420p,signalstats,blurdetect,metadata=print:file=-",
-            "-fps_mode",
-            "passthrough",
-            "-f",
-            "null",
-            "-",
+            *f"-an -vf {filters} -fps_mode passthrough -f null -".split(),
         ]
     )
 
@@ -142,7 +153,7 @@ def analyze_video(path):
     luma, diff, blur = values(r"signalstats\.YAVG"), values(r"signalstats\.YDIF")[1:], values("blur")
     if not luma:
         return {"error": p.stderr.strip()[:200] or "no decodable frames"}
-    out["black"] = sum(v < 24 for v in luma) / len(luma)
+    out["black"] = sum(v < BLACK_LUMA for v in luma) / len(luma)
     out["motion"] = statistics.median(diff) if len(diff) >= 2 else None
     out["blur"] = round(statistics.median(blur), 2) if blur else None
     return out
@@ -156,17 +167,17 @@ def problems(m):
     if "duration" in m:
         if m["duration"] < SHORT_SECONDS:
             out.append(f"very short ({m['duration']:.1f}s)")
-        if m["black"] >= 0.8:
+        if m["black"] >= BLACK_SHARE:
             out.append("mostly black")
         else:
-            if m["motion"] is not None and m["motion"] < 0.3:
+            if m["motion"] is not None and m["motion"] < FROZEN_MOTION:
                 out.append("frozen picture")
             if m["blur"] is not None and m["blur"] > VIDEO_BLUR_CUTOFF:
                 out.append("blurry")
         return out
-    if m["p95"] < 40:
+    if m["p95"] < DARK_P95:
         out.append("very dark")
-    elif m["p5"] > 235:
+    elif m["p5"] > BRIGHT_P5:
         out.append("blown out")
     elif m["sharp"] < BLUR_CUTOFF:
         out.append("blurry")
@@ -175,13 +186,15 @@ def problems(m):
 
 def live_pairs(paths, metrics):
     """-> {photo: its Live Photo video}. The two halves are judged, moved and restored as one."""
-    photos = {os.path.normcase(os.path.splitext(p)[0]): p for p in paths if Path(p).suffix.lower() in PHOTO}
+
+    def stem(path):
+        return os.path.normcase(os.path.splitext(path)[0])
+
+    photos = {stem(p): p for p in paths if ext(p) in PHOTO}
     return {
-        photos[k]: p
+        photos[stem(p)]: p
         for p in paths
-        if Path(p).suffix.lower() == ".mov"
-        and metrics[p].get("duration", 99) <= LIVE_SECONDS
-        and (k := os.path.normcase(os.path.splitext(p)[0])) in photos
+        if ext(p) == ".mov" and metrics[p].get("duration", math.inf) <= LIVE_SECONDS and stem(p) in photos
     }
 
 
@@ -244,6 +257,14 @@ def when(path, m):
         return None
 
 
+def gap_label(times):
+    """How far apart the first and last of these capture times are, as a key for breakdown()."""
+    if not all(times):
+        return "unknown"
+    seconds = (max(times) - min(times)).total_seconds()
+    return next(label for limit, label in GAPS.items() if seconds <= limit)
+
+
 def breakdown(files, metrics, groups, poor):
     """Counts per capture year, and how far apart in time the similar shots are. No filenames."""
     year = {p: t.year if (t := when(p, metrics[p])) else "none" for p in files}
@@ -252,25 +273,36 @@ def breakdown(files, metrics, groups, poor):
     for y in sorted(set(year.values()), key=str):
         c = [kinds.get(p) for p in files if year[p] == y]
         print(f"{y:>6} {len(c):>6} {c.count('exact'):>6} {c.count('similar'):>8} {c.count('poor'):>6}")
-    gaps = {"within a minute": 0, "within an hour": 0, "within a day": 0, "over a day apart": 0, "unknown": 0}
-    for g in groups:
-        if g["kind"] == "similar":
-            t = [when(p, metrics[p]) for p in [g["keep"], *(r["path"] for r in g["rejects"])]]
-            s = (max(t) - min(t)).total_seconds() if all(t) else None
-            gaps[
-                "unknown"
-                if s is None
-                else "within a minute"
-                if s <= 60
-                else "within an hour"
-                if s <= 3600
-                else "within a day"
-                if s <= 86400
-                else "over a day apart"
-            ] += 1
-    print("Similar groups taken:", ", ".join(f"{n} {k}" for k, n in gaps.items()))
-    why = [w.split(" (")[0] for ws in poor.values() for w in ws]
-    print("Poor quality:", ", ".join(f"{why.count(w)} {w}" for w in sorted(set(why))))
+    gaps = Counter(gap_label([when(p, metrics[p]) for p in members(g)]) for g in groups if g["kind"] == "similar")
+    print("Similar groups taken:", ", ".join(f"{gaps[k]} {k}" for k in [*GAPS.values(), "unknown"]))
+    reasons = Counter(w.split(" (")[0] for why in poor.values() for w in why)
+    print("Poor quality:", ", ".join(f"{n} {w}" for w, n in sorted(reasons.items())))
+
+
+def keeper_rank(path, m, size, biggest):
+    """Sort key for similar shots: the highest is kept. Earlier entries matter more."""
+    return (
+        round(m.get("duration", 0)),  # the longest video
+        m["w"] * m["h"] >= 0.9 * biggest,  # full resolution, or close to it
+        bool(m["taken"]),  # still has its capture date
+        ext(path) in HEIC,  # the phone's original, not a converted copy
+        m.get("sharp", 0),
+        size,
+    )
+
+
+def compare(path, keep, metrics):
+    """-> the report entry for a similar shot: {path, why}, plus unsure if the user should decide."""
+    m, keep_m = metrics[path], metrics[keep]
+    taken, keep_taken = when(path, m), when(keep, keep_m)
+    if taken and keep_taken:
+        apart = abs(taken - keep_taken)
+        if apart.total_seconds() > 86400:  # re-saved copy or just a lookalike
+            return {"path": path, "why": f"looks similar, but dated {apart.days}+ days apart", "unsure": True}
+    keep_time = capture_time(keep, keep_m)
+    same_time = keep_time and capture_time(path, m) == keep_time
+    resized = (m["w"], m["h"]) != (keep_m["w"], keep_m["h"])
+    return {"path": path, "why": "smaller copy of the same shot" if same_time and resized else "similar shot"}
 
 
 def decide(files, metrics, exact, similar, live=()):
@@ -292,31 +324,9 @@ def decide(files, metrics, exact, similar, live=()):
         if len(g) < 2:
             continue
         biggest = max(metrics[p]["w"] * metrics[p]["h"] for p in g)
-
-        def rank(p, biggest=biggest):
-            m = metrics[p]
-            return (
-                round(m.get("duration", 0)),
-                m["w"] * m["h"] >= 0.9 * biggest,
-                bool(m["taken"]),
-                Path(p).suffix.lower() in HEIC,
-                m.get("sharp", 0),
-                files[p],
-            )
-
-        keep = max(g, key=rank)
-        kt, km = capture_time(keep, metrics[keep]), metrics[keep]
-        rejects = []
-        for p in g:
-            if p == keep or p in kept:
-                continue
-            m = metrics[p]
-            same = kt and capture_time(p, m) == kt and (m["w"], m["h"]) != (km["w"], km["h"])
-            r = {"path": p, "why": "smaller copy of the same shot" if same else "similar shot"}
-            a, b = when(p, m), when(keep, km)
-            if a and b and abs(a - b).total_seconds() > 86400:  # re-saved copy or just a lookalike: let the user decide
-                r.update(why=f"looks similar, but dated {max(1, abs(a - b).days)}+ days apart", unsure=True)
-            rejects.append(r)
+        ranks = {p: keeper_rank(p, metrics[p], files[p], biggest) for p in g}
+        keep = max(g, key=ranks.get)
+        rejects = [compare(p, keep, metrics) for p in g if p != keep and p not in kept]
         if rejects:
             kept.add(keep)
             gone.update(r["path"] for r in rejects)
@@ -325,11 +335,10 @@ def decide(files, metrics, exact, similar, live=()):
 
 
 def thumb(path, outdir):
-    name = hashlib.sha1(path.encode()).hexdigest()[:16] + ".jpg"
-    dest = outdir / "thumbs" / name
+    dest = thumb_path(path, outdir)
     if not dest.exists():
         try:
-            if Path(path).suffix.lower() in VIDEO:
+            if ext(path) in VIDEO:
                 run(["ffmpeg", "-v", "error", "-y", "-i", path, "-frames:v", "1", "-vf", "scale=320:-2", str(dest)])
             else:
                 with Image.open(path) as im:
@@ -343,7 +352,7 @@ def thumb(path, outdir):
 
 def write_report(outdir, files, metrics, groups, poor, live):
     """Write report.json and the thumbnails review.py shows. -> summary counts"""
-    shown = {p for g in groups for p in [g["keep"], *(r["path"] for r in g["rejects"])]} | set(poor)
+    shown = {p for g in groups for p in members(g)} | set(poor)
     (outdir / "thumbs").mkdir(exist_ok=True)
     with ThreadPoolExecutor(8) as ex:
         list(ex.map(lambda p: thumb(p, outdir), sorted(shown)))
@@ -377,6 +386,38 @@ def write_report(outdir, files, metrics, groups, poor, live):
     return summary
 
 
+def score(stats, cache_file):
+    """-> {path: metrics}, measuring only the files that are not in the cache yet."""
+    cache = json.loads(cache_file.read_text("utf-8")) if cache_file.exists() else {}
+    key = {p: f"{CACHE_VERSION}|{p}|{s.st_size}|{s.st_mtime_ns}" for p, s in stats.items()}
+    todo = [p for p in stats if key[p] not in cache]
+    photos = [p for p in todo if ext(p) in PHOTO]
+    videos = [p for p in todo if ext(p) in VIDEO]
+    print(f"{len(stats)} files, {len(photos)} photos and {len(videos)} videos to score", flush=True)
+    try:
+        with ProcessPoolExecutor() as ex:
+            for p, m in zip(photos, ex.map(analyze_photo, photos, chunksize=8), strict=True):
+                cache[key[p]] = m
+        with ThreadPoolExecutor(8) as ex:
+            for p, m in zip(videos, ex.map(analyze_video, videos), strict=True):
+                cache[key[p]] = m
+    finally:  # keep finished work if interrupted
+        cache_file.write_text(json.dumps(cache), "utf-8")
+    return {p: cache[key[p]] for p in stats}
+
+
+def make_previews(photos, folder):
+    """Fill `folder` with a preview of each photo and nothing else. -> {preview: photo}"""
+    folder.mkdir(exist_ok=True)
+    with ProcessPoolExecutor() as ex:
+        made = ex.map(preview, photos, [folder] * len(photos), chunksize=8)
+        previews = {small: photo for photo, small in zip(photos, made, strict=True) if small}
+    for old in folder.iterdir():  # of photos that have since moved, or from scanning another folder
+        if str(old) not in previews:
+            old.unlink()
+    return previews
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dirs", nargs="+", type=Path)
@@ -388,48 +429,24 @@ def main(argv=None):
         sys.exit("OUTDIR must be outside the scanned folders")
     outdir.mkdir(parents=True, exist_ok=True)
 
-    stats = {str(p): p.stat() for r in roots for p in r.rglob("*") if p.suffix.lower() in PHOTO | VIDEO and p.is_file()}
-    files = {p: s.st_size for p, s in sorted(stats.items())}
-    if not files:
+    stats = dict(sorted((str(p), p.stat()) for r in roots for p in media_in(r)))
+    if not stats:
         sys.exit("No photos or videos found")
-
-    cache_file = outdir / "cache.json"
-    cache = json.loads(cache_file.read_text("utf-8")) if cache_file.exists() else {}
-    key = {p: f"{CACHE_VERSION}|{p}|{s.st_size}|{s.st_mtime_ns}" for p, s in stats.items()}
-    todo = [p for p in files if key[p] not in cache]
-    photos = [p for p in todo if Path(p).suffix.lower() in PHOTO]
-    videos = [p for p in todo if Path(p).suffix.lower() in VIDEO]
-    print(f"{len(files)} files, {len(photos)} photos and {len(videos)} videos to score", flush=True)
-    try:
-        with ProcessPoolExecutor() as ex:
-            for p, m in zip(photos, ex.map(analyze_photo, photos, chunksize=8), strict=False):
-                cache[key[p]] = m
-        with ThreadPoolExecutor(8) as ex:
-            for p, m in zip(videos, ex.map(analyze_video, videos), strict=False):
-                cache[key[p]] = m
-    finally:  # keep finished work if interrupted
-        cache_file.write_text(json.dumps(cache), "utf-8")
-    metrics = {p: cache[key[p]] for p in files}
+    files = {p: s.st_size for p, s in stats.items()}
+    metrics = score(stats, outdir / "cache.json")
     live = live_pairs(files, metrics)
     for video in live.values():  # goes wherever its photo goes
         del files[video]
 
     print("Finding duplicates", flush=True)
     exact = czkawka("dup", roots, files)
+    heic = [p for p in files if ext(p) in HEIC and "error" not in metrics[p]]
+    preview_dir = outdir / "heic-previews"
+    previews = make_previews(heic, preview_dir)
+    image_dirs = [*roots, preview_dir] if heic else roots
     # Triangle: the default Nearest filter misses resized copies of finely detailed photos
-    heic = [p for p in files if Path(p).suffix.lower() in HEIC and "error" not in metrics[p]]
-    previews = outdir / "heic-previews"
-    previews.mkdir(exist_ok=True)
-    with ProcessPoolExecutor() as ex:
-        aliases = {
-            a: p for p, a in zip(heic, ex.map(preview, heic, [previews] * len(heic), chunksize=8), strict=False) if a
-        }
-    for old in previews.iterdir():  # of photos that have since moved, or from scanning another folder
-        if str(old) not in aliases:
-            old.unlink()
-    similar = czkawka(
-        "image", roots + [previews] * bool(heic), files, "-z", "Triangle", "-s", str(SIMILARITY), aliases=aliases
-    ) + czkawka("video", roots, files)
+    similar = czkawka("image", image_dirs, files, "-z", "Triangle", "-s", str(SIMILARITY), aliases=previews)
+    similar += czkawka("video", roots, files)
     groups = decide(files, metrics, exact, similar, live)
     rejected = {r["path"] for g in groups for r in g["rejects"]}
     poor = {p: why for p in files if p not in rejected and (why := problems(metrics[p]))}

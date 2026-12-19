@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from cull import PHOTO, VIDEO
+from cull import MEDIA, PHOTO, exif_taken, ext
 
 
 def year_of(path):
@@ -25,10 +25,10 @@ def year_of(path):
             return date(int(y), int(m), int(d)).year
         except ValueError:
             pass
-    if path.suffix.lower() in PHOTO:
+    if ext(path) in PHOTO:
         try:
             with Image.open(path) as im:
-                taken = str(im.getexif().get_ifd(0x8769).get(36867) or "")
+                taken = exif_taken(im) or ""
         except Exception:  # unreadable photo: fall through to the modified date
             taken = ""
         if re.match(r"(19|20)\d\d:", taken):
@@ -36,24 +36,27 @@ def year_of(path):
     return datetime.fromtimestamp(path.stat().st_mtime).year
 
 
-def plan(root, include_current=False, today=None):
+def plan(root, include_current=False):
     """-> (moves, left) where left maps each unmoved file to the reason."""
-    current, moves, left = (today or date.today()).year, [], {}
-    media = [p for p in sorted(root.iterdir()) if p.is_file() and p.suffix.lower() in PHOTO | VIDEO]
-    photos = {p.stem.lower(): p for p in media if p.suffix.lower() in PHOTO}
-    movs = {p.stem.lower(): p for p in media if p.suffix.lower() == ".mov"}
+    current = date.today().year
+    moves, left = [], {}
+    media = [p for p in sorted(root.iterdir()) if p.is_file() and ext(p) in MEDIA]
+    photos = {p.stem.lower(): p for p in media if ext(p) in PHOTO}
+    movs = {p.stem.lower(): p for p in media if ext(p) == ".mov"}
     for p in media:
         stem = p.stem.lower()
         photo, mov = photos.get(stem), movs.get(stem)
         pair = [photo, mov] if photo and mov and p in (photo, mov) else [p]
         year = year_of(pair[0])
-        folder, dest = root / str(year), root / str(year) / p.name
-        if year > current or year == current and not include_current:
-            left[p] = "current year" if year == current else "date is in the future"
+        folder = root / str(year)
+        if year > current:
+            left[p] = "date is in the future"
+        elif year == current and not include_current:
+            left[p] = "current year"
         elif any((folder / x.name).exists() for x in pair):  # both halves move, or neither
             left[p] = f"{year} already has a file with this name"
         else:
-            moves.append((p, dest))
+            moves.append((p, folder / p.name))
     return moves, left
 
 
@@ -66,11 +69,13 @@ def main(argv=None):
     for why, n in Counter(left.values()).items():
         print(f"Leaving {n}: {why}")
     if not moves:
-        return print("Nothing to sort into year folders.")
+        print("Nothing to sort into year folders.")
+        return
     for year, n in sorted(Counter(d.parent.name for _, d in moves).items()):
         print(f"{n} to move into {year}")
     if input("Move them? [y/N] ").strip().lower() != "y":
-        return print("Nothing moved.")
+        print("Nothing moved.")
+        return
     for src, dest in moves:
         dest.parent.mkdir(exist_ok=True)
         os.rename(src, dest)  # on Windows this fails rather than overwrite
