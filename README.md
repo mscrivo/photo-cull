@@ -1,17 +1,7 @@
 # photo-cull
 
 Finds duplicate, near-duplicate and poor-quality photos and videos, then lets you review and quarantine them.
-Everything runs locally: no photos leave the computer.
-
-![Comparing three similar shots side by side](docs/compare.jpg)
-
-It won't suggest removing a blurry photo if it's the only one you have of that moment:
-
-![A blurry photo next to the sharper shot that stays, and another kept because there is no better one](docs/poor.jpg)
-
-Nothing is deleted. Skim what you removed and put anything back:
-
-![The quarantine page](docs/quarantine.jpg)
+Everything runs locally: no photos leave the computer, and nothing is deleted.
 
 ## Install (Windows 10 or 11)
 
@@ -24,6 +14,18 @@ irm https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.ps1 | iex
 This downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) and adds **photo-cull** to your
 desktop and Start menu. Run the same line again to update. To uninstall, delete the two shortcuts and
 `%LOCALAPPDATA%\Programs\photo-cull`.
+
+## What it looks like
+
+![Comparing three similar shots side by side](docs/compare.jpg)
+
+It won't suggest removing a blurry photo if it's the only one you have of that moment:
+
+![A blurry photo next to the sharper shot that stays, and another kept because there is no better one](docs/poor.jpg)
+
+Skim what you removed and put anything back:
+
+![The quarantine page](docs/quarantine.jpg)
 
 ## Run
 
