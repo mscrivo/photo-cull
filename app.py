@@ -1,11 +1,16 @@
 """Choose a folder, then sort, scan and review it. Started by photo-cull.cmd.
 
-    uv run app.py [FOLDER] [--port N]
+uv run app.py [FOLDER] [--port N]
 """
-import argparse, socket, sys
+
+import argparse
+import socket
+import sys
 from pathlib import Path
 
-import cull, organize, review
+import cull
+import organize
+import review
 
 DOCS = Path.home() / "Documents"
 REPORT, QUARANTINE = DOCS / "photo-cull-report", DOCS / "photo-cull-quarantine"
@@ -34,13 +39,15 @@ def start_folder():
 def pick():
     import tkinter
     from tkinter import filedialog, messagebox
+
     root = tkinter.Tk()
     root.withdraw()
     root.attributes("-topmost", True)  # otherwise it can open behind the console
     start = start_folder()
     try:
-        while chosen := filedialog.askdirectory(parent=root, initialdir=start, mustexist=True,
-                                                title="Choose the folder with your photos"):
+        while chosen := filedialog.askdirectory(
+            parent=root, initialdir=start, mustexist=True, title="Choose the folder with your photos"
+        ):
             if not (why := problem(Path(chosen))):
                 return Path(chosen)
             messagebox.showerror("photo-cull", why, parent=root)

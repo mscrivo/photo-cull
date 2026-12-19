@@ -12,3 +12,6 @@ thumbs/
 *.mov
 .venv/
 !docs/*.jpg
+node_modules/
+.pytest_cache/
+.ruff_cache/

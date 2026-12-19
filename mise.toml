@@ -1,0 +1,30 @@
+# Everything needed to work on photo-cull: `mise install`, then `mise run check`. CI runs exactly the same.
+[tools]
+"github:qarmin/czkawka" = { version = "12.0.2", asset_pattern = "windows_czkawka_cli.exe", bin = "windows_czkawka_cli" }
+"github:GyanD/codexffmpeg" = { version = "9.1", asset_pattern = "ffmpeg-*-essentials_build.zip", bin_path = "ffmpeg-9.1-essentials_build/bin" }
+node = "26.13.1"
+pnpm = "12.23.0"
+ruff = "0.17.8"
+uv = "0.14.0"
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["lint", "test"]
+
+[tasks.lint]
+description = "Check formatting and common mistakes"
+depends = ["packages"]
+run = ["ruff check", "ruff format --check", "pnpm exec biome ci --error-on-warnings"]
+
+[tasks.fix]
+description = "Format the code and fix what can be fixed automatically"
+depends = ["packages"]
+run = ["ruff format", "ruff check --fix", "ruff format", "pnpm exec biome check --write"]
+
+[tasks.test]
+description = "Run the tests, or some of them: mise run test -k browser"
+run = "uv run --locked --group test pytest -q"
+
+[tasks.packages]
+hide = true
+run = "pnpm install --frozen-lockfile --silent"

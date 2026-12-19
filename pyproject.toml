@@ -4,9 +4,20 @@ version = "0.1.0"
 description = "Find, review and quarantine duplicate and poor-quality photos and videos, locally"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["numpy>=2", "pillow>=12", "pillow-heif>=1"]
+dependencies = ["jinja2>=3.1", "numpy>=2", "pillow>=12", "pillow-heif>=1"]
+
+[dependency-groups]
+test = ["pytest>=9"]
 
 [tool.uv]
+default-groups = []
 package = false
 # The Microsoft Store's Python can fail with "Access is denied" when scanning in parallel, so never borrow the PC's own
 python-preference = "only-managed"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]  # the formatter wraps code; long text is fine

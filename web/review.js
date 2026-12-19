@@ -1,0 +1,194 @@
+// The review page: ticking pictures, the buttons in the footer and the full-screen viewer.
+// The server puts what this needs in data- attributes; see review.html.
+
+const $ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const byId = (id) => document.getElementById(id);
+const create = (tag, className = '', text = '') =>
+  Object.assign(document.createElement(tag), { className, textContent: text });
+
+const { kind, token, lastPage } = document.body.dataset;
+const inQuarantine = kind === 'quarantine';
+const message = byId('message');
+const go = byId('go'); // missing when there is nothing to show
+
+// --- ticking and the footer
+
+const ticked = () => $('input:checked').map((box) => box.dataset.path);
+
+function refresh() {
+  if (kind === 'exact' || kind === 'similar') {
+    for (const group of $('.group')) group.classList.toggle('emptied', !$('input:not(:checked)', group).length);
+  }
+  if (!go) return;
+  const count = ticked().length;
+  const files = `${count} ${count === 1 ? 'file' : 'files'}`;
+  if (inQuarantine) {
+    go.disabled = !count;
+    go.textContent = count ? `Put back ${files}` : 'Put back';
+  } else {
+    go.textContent = `${count ? `Remove ${files}` : 'Keep all'} and ${lastPage ? 'finish' : 'go to next page'}`;
+  }
+}
+
+async function post(url, body) {
+  const response = await fetch(url, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify(body) });
+  const answer = await response.json();
+  if (!response.ok) throw Object.assign(Error(answer.error), { confirm: answer.confirm });
+  return answer;
+}
+
+/** Sends a change, then reloads to show what is left. The server may ask for confirmation first. */
+async function act(url, body) {
+  for (const button of $('footer button')) button.disabled = true;
+  message.textContent = 'Working…';
+  try {
+    const { moved, failed } = await post(url, body);
+    if (failed.length) alert(`Moved ${moved}. Could not move:\n${failed.join('\n')}`);
+    scrollTo(0, 0);
+    location.reload();
+  } catch (error) {
+    if (error.confirm && confirm(error.message)) {
+      await act(url, { ...body, remove_all: true });
+      return;
+    }
+    message.textContent = error.confirm ? 'Nothing moved.' : error.message;
+    for (const button of $('footer button')) button.disabled = false;
+    refresh();
+  }
+}
+
+addEventListener('change', refresh);
+refresh();
+
+go?.addEventListener('click', () => {
+  if (inQuarantine) act('/restore', { ticked: ticked() });
+  else act('/move', { keys: $('.group').map((group) => group.dataset.key), ticked: ticked() });
+});
+byId('untick')?.addEventListener('click', () => {
+  for (const box of $('input:checked')) box.checked = false;
+  refresh();
+});
+byId('undo')?.addEventListener('click', () => act('/undo', {}));
+for (const button of $('.open')) {
+  button.addEventListener('click', () =>
+    post('/open', { path: button.dataset.path }).catch((error) => {
+      message.textContent = error.message;
+    }),
+  );
+}
+
+// --- the full-screen viewer
+
+const viewer = byId('viewer');
+const grid = byId('grid');
+const groups = $('.group');
+let current = 0;
+
+const fullSize = (figure) => `/full/${figure.dataset.id}`;
+
+function clearGrid() {
+  for (const video of $('video', grid)) {
+    video.removeAttribute('src'); // stops the download
+    video.load();
+  }
+  grid.replaceChildren();
+  grid.classList.remove('zoomed');
+}
+
+function showPosition() {
+  const emptied = groups[current].classList.contains('emptied') ? ' - removing all of them' : '';
+  byId('position').textContent = `${current + 1} of ${groups.length}${emptied}`;
+}
+
+/** One picture with its keep/remove button, which works the checkbox on the page behind. */
+function makeCell(figure, number) {
+  const { info, video } = figure.dataset;
+  const cell = create('div', 'cell');
+  const picture = create('div', 'picture');
+  const button = create('button', '', 'Stays');
+  const media = create(video ? 'video' : 'img');
+  if (video) Object.assign(media, { controls: true, muted: true });
+  else Object.assign(media, { alt: info, draggable: false });
+  media.src = fullSize(figure);
+  picture.append(media);
+  cell.append(picture, button, create('div', '', info));
+
+  const box = figure.querySelector('input');
+  if (!box) {
+    button.disabled = true; // a better shot, shown for comparison only
+    return cell;
+  }
+  const [off, on] = inQuarantine ? ['Leave', 'Put back'] : ['Keep', 'Remove'];
+  const update = () => {
+    cell.classList.toggle('ticked', box.checked);
+    button.textContent = `${number}: ${box.checked ? on : off}`;
+  };
+  button.addEventListener('click', () => {
+    box.checked = !box.checked;
+    refresh();
+    update();
+    showPosition();
+  });
+  update();
+  return cell;
+}
+
+function show(index) {
+  if (index < 0) return;
+  if (index >= groups.length) {
+    viewer.close();
+    return;
+  }
+  current = index;
+  clearGrid();
+  const figures = $('figure', groups[index]);
+  const columns = figures.length < 4 ? figures.length : Math.ceil(Math.sqrt(figures.length));
+  grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+  grid.append(...figures.map((figure, i) => makeCell(figure, i + 1)));
+  showPosition();
+  if (groups[index + 1]) {
+    for (const figure of $('figure', groups[index + 1])) {
+      if (!figure.dataset.video) new Image().src = fullSize(figure); // ready for when it's wanted
+    }
+  }
+}
+
+/** Zooms every picture around the spot the mouse points at in one of them. */
+function aimZoom(event) {
+  const picture = event.target.closest('.picture');
+  if (!picture) return;
+  const area = picture.getBoundingClientRect();
+  const x = ((event.clientX - area.left) / area.width) * 100;
+  const y = ((event.clientY - area.top) / area.height) * 100;
+  for (const image of $('img', grid)) image.style.transformOrigin = `${x}% ${y}%`;
+}
+
+groups.forEach((group, i) => {
+  group.querySelector('.compare').addEventListener('click', () => {
+    viewer.showModal();
+    show(i);
+  });
+});
+byId('previous').addEventListener('click', () => show(current - 1));
+byId('next').addEventListener('click', () => show(current + 1));
+byId('close').addEventListener('click', () => viewer.close());
+viewer.addEventListener('close', () => {
+  clearGrid();
+  groups[current].scrollIntoView({ block: 'center' });
+});
+grid.addEventListener('click', (event) => {
+  if (event.target.tagName !== 'IMG') return;
+  grid.classList.toggle('zoomed');
+  aimZoom(event);
+});
+grid.addEventListener('mousemove', (event) => {
+  if (grid.classList.contains('zoomed')) aimZoom(event);
+});
+viewer.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.target.tagName === 'VIDEO') return;
+  if (event.key === 'ArrowRight') show(current + 1);
+  else if (event.key === 'ArrowLeft') show(current - 1);
+  else if (/^[1-9]$/.test(event.key)) $('.cell button', grid)[event.key - 1]?.click();
+  else return;
+  event.preventDefault();
+});

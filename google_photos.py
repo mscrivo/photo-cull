@@ -5,7 +5,13 @@
 Writes QUARANTINEDIR/google-photos.js and copies it to the clipboard, to paste into the browser console on
 photos.google.com. It holds only file fingerprints (SHA-1), and matches only byte-identical originals.
 """
-import argparse, base64, hashlib, json, os, subprocess
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -44,8 +50,10 @@ def main(argv=None):
     js = (Path(__file__).parent / "google_photos.js").read_text("utf-8").replace("/*HASHES*/", json.dumps(hashes)[1:-1])
     out = a.quarantine / "google-photos.js"
     out.write_text(js, "utf-8")
-    print(f"{len(hashes)} files to look for in Google Photos. "
-          f"Left out {skipped} whose identical copy is still in the library.\nWrote {out}")
+    print(
+        f"{len(hashes)} files to look for in Google Photos. "
+        f"Left out {skipped} whose identical copy is still in the library.\nWrote {out}"
+    )
     if subprocess.run(["clip"], input=js.encode("ascii")).returncode == 0:
         print("Copied to the clipboard.")
 

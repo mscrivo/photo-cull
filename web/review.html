@@ -1,0 +1,88 @@
+{#- Filled in by Review.page() in review.py. Everything is escaped automatically, so never use |safe here. -#}
+{% macro details(f) -%}
+  <b>{{ f.label }}</b><br>{{ f.place }}
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Photo review</title>
+  <link rel="stylesheet" href="/web/review.css">
+</head>
+<body data-kind="{{ kind }}" data-token="{{ token }}" data-last-page="{{ 'yes' if last_page }}">
+  <h1>Photo review <small>photo-cull {{ version }}</small></h1>
+  <nav>
+    {% for tab in tabs %}
+    <a href="/?s={{ tab.kind }}"{% if tab.kind == kind %} aria-current="page"{% endif %}>{{ tab.title }} ({{ tab.count }})</a>
+    {% endfor %}
+  </nav>
+
+  {% if kind == "quarantine" %}
+  <p>Everything you removed, most recent first. Click a picture to pick it, then put it back where it came from.
+    Nothing else here changes. The files are in {{ folder }}.</p>
+  {% else %}
+  <p>Click a picture to switch it between <b class="keep">keep</b> and <b class="remove">remove</b>.
+    The button below handles this page only, then shows the next one. Removed files go to {{ folder }}.
+    If your photos sync to a cloud service such as Dropbox or OneDrive, they are removed there too.
+    {%- if kind == "poor" %} Photos start ticked only if a sharper shot of the same scene, shown beside them, is staying.{% endif %}</p>
+  {% endif %}
+
+  <main>
+    {% for group in groups %}
+    <div class="group" data-key="{{ group.key }}">
+      {% for f in group.figures %}
+      <figure{% if f.stays %} class="stays"{% endif %} data-id="{{ f.id }}" data-video="{{ 'yes' if f.video }}" data-info="{{ f.info }}">
+        {% if f.stays %}
+        <img loading="lazy" src="/thumbs/{{ f.id }}.jpg" alt="">
+        {{ details(f) }}
+        {% else %}
+        <label>
+          {% if f.thumb %}<img loading="lazy" src="/thumbs/{{ f.id }}.jpg" alt="">{% else %}<div class="no-preview">No preview</div>{% endif %}
+          <input type="checkbox" data-path="{{ f.path }}"{% if f.ticked %} checked{% endif %}> {{ "Put back" if kind == "quarantine" else "Remove" }}
+        </label><br>
+        {{ details(f) }}<br>
+        {{ f.size }} <button class="open" data-path="{{ f.path }}">Open</button>
+        {% endif %}
+      </figure>
+      {% endfor %}
+      <button class="compare">{{ "View large" if group.figures|length == 1 else "Compare" }}</button>
+    </div>
+    {% else %}
+    <p>{{ "The quarantine is empty." if kind == "quarantine" else "Nothing left to review here." }}</p>
+    {% endfor %}
+  </main>
+
+  <footer>
+    <span id="message" role="status"></span>
+    <span>
+      {%- if kind == "quarantine" %}
+      {% if page_no > 1 %}<a href="/?s=quarantine&amp;n={{ page_no - 2 }}">&larr; Newer</a>{% endif %}
+      Page {{ page_no }} of {{ pages }}
+      {% if page_no < pages %}<a href="/?s=quarantine&amp;n={{ page_no }}">Older &rarr;</a>{% endif %}
+      {% elif left %}
+      <progress max="{{ total }}" value="{{ total - left }}"></progress>
+      {{ "Last page" if page_no == pages else "Page %d of %d"|format(page_no, pages) }} ({{ left }} left)
+      {% endif -%}
+    </span>
+    {% if groups %}
+    <button id="untick">Untick all</button>
+    <button id="go"></button>
+    {% endif %}
+    {% if undo is not none %}
+    <button id="undo">Undo last page ({{ undo }} removed)</button>
+    {% endif %}
+  </footer>
+
+  <dialog id="viewer" aria-label="Compare">
+    <div id="bar">
+      <button id="previous">&larr; Previous</button>
+      <button id="next">Next &rarr;</button>
+      <b id="position" role="status"></b>
+      <span>Click a photo to zoom them all &middot; &larr; &rarr; change group &middot; 1-9 switch &middot; Esc close</span>
+      <button id="close">Close</button>
+    </div>
+    <div id="grid"></div>
+  </dialog>
+  <script src="/web/review.js"></script>
+</body>
+</html>

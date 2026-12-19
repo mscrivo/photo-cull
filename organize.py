@@ -6,7 +6,10 @@ The year comes from the date in the filename, else the photo's EXIF capture date
 (not the created date, which on synced files is when they synced). The current year is left alone unless asked. A .mov
 named like a photo (a Live Photo) goes where the photo goes. Never overwrites: a file whose name is taken stays where it is.
 """
-import argparse, os, re
+
+import argparse
+import os
+import re
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path

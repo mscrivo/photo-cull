@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Front-end checks only: nothing here is needed to run photo-cull",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11"
+  }
+}

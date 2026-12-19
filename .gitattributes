@@ -1,2 +1,10 @@
+* text=auto eol=lf
 # kept byte for byte: cmd needs CRLF, including in the zip GitHub makes for a release
 *.cmd -text
+# left out of the release zip: only for development, and mise would refuse to start uv beside an untrusted mise.toml
+.github export-ignore
+biome.json export-ignore
+mise.toml export-ignore
+package.json export-ignore
+pnpm-lock.yaml export-ignore
+test_*.py export-ignore

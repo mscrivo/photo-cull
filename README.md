@@ -64,13 +64,22 @@ This copies a script to the clipboard. Open photos.google.com, press F12, paste 
 - Google has no official way to do this. The script uses undocumented web requests, worked out by
   [Google Photos Toolkit](https://github.com/xob0t/Google-Photos-Toolkit) (MIT), and may stop working at any time.
 
-## Test
+## Develop
 
-    for %t in (test_*.py) do uv run %t
+Install [mise](https://mise.jdx.dev), then in this folder:
+
+    mise trust
+    mise install     # the exact tool versions, only for this folder
+    mise run check   # everything CI runs: Ruff, Biome and the tests
+    mise run fix     # format, and fix what can be fixed automatically
+    mise run test -k browser   # only some of the tests
+
+The Python files do the work; the review page is in `web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
+JavaScript, with no build step). pnpm installs Biome and nothing else. One test opens the page in Microsoft Edge.
 
 ## Releasing
 
-Set `version` in `pyproject.toml`, run `uv lock`, commit and push, then:
+Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the check to pass, then:
 
     gh release create v0.1.0 --generate-notes
 

@@ -2,10 +2,21 @@
 
     python cull.py DIR [DIR ...] -o OUTDIR
 
-Writes OUTDIR/report.html, report.json, thumbs/ and cache.json. Never moves or deletes media.
+Writes OUTDIR/report.json, thumbs/ and cache.json, for review.py to show. Never moves or deletes media.
 Needs: pillow, pillow-heif, numpy, ffmpeg/ffprobe, czkawka CLI (winget install qarmin.czkawka.cli).
 """
-import argparse, hashlib, html, json, os, re, shutil, statistics, subprocess, sys, tempfile, tomllib
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import tomllib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -22,14 +33,13 @@ PHOTO = {".jpg", ".jpeg", ".png", ".gif"} | HEIC
 VIDEO = {".mp4", ".mov"}
 
 # Tuning knobs: every camera and photographer differs, so expect to adjust these.
-BLUR_CUTOFF = 60.0      # photo sharpness below this is flagged; raise to flag more
+BLUR_CUTOFF = 60.0  # photo sharpness below this is flagged; raise to flag more
 VIDEO_BLUR_CUTOFF = 8.0  # ffmpeg blurdetect above this is flagged; lower to flag more
 SHORT_SECONDS = 2.0
-LIVE_SECONDS = 5        # a .mov this short, named like the photo next to it, is the moving half of a Live Photo
-SIMILARITY = 30         # czkawka max difference, 0-40; lower for stricter matches
-NEAR_MISSES = 40        # photos just above BLUR_CUTOFF shown in the report, for tuning
+LIVE_SECONDS = 5  # a .mov this short, named like the photo next to it, is the moving half of a Live Photo
+SIMILARITY = 30  # czkawka max difference, 0-40; lower for stricter matches
 
-CACHE_VERSION = 1       # bump when the metrics below change
+CACHE_VERSION = 1  # bump when the metrics below change
 
 
 def sharpness(gray):
@@ -40,9 +50,11 @@ def sharpness(gray):
         return 0.0
     dx = gray[1:-1, 2:] - 2 * gray[1:-1, 1:-1] + gray[1:-1, :-2]
     dy = gray[2:, 1:-1] - 2 * gray[1:-1, 1:-1] + gray[:-2, 1:-1]
-    tiles = [min(float(tx.var()), float(ty.var()))
-             for rx, ry in zip(np.array_split(dx, 8), np.array_split(dy, 8))
-             for tx, ty in zip(np.array_split(rx, 8, axis=1), np.array_split(ry, 8, axis=1))]
+    tiles = [
+        min(float(tx.var()), float(ty.var()))
+        for rx, ry in zip(np.array_split(dx, 8), np.array_split(dy, 8), strict=False)
+        for tx, ty in zip(np.array_split(rx, 8, axis=1), np.array_split(ry, 8, axis=1), strict=False)
+    ]
     return float(np.percentile(tiles, 90))
 
 
@@ -62,8 +74,14 @@ def analyze_photo(path):
     except Exception as e:  # any decode failure means the same thing here
         return {"error": f"{type(e).__name__}: {e}"}
     p5, p95 = np.percentile(gray, [5, 95])
-    return {"w": w, "h": h, "taken": str(taken).strip("\0 ") if taken else None,
-            "sharp": round(sharpness(gray), 2), "p5": float(p5), "p95": float(p95)}
+    return {
+        "w": w,
+        "h": h,
+        "taken": str(taken).strip("\0 ") if taken else None,
+        "sharp": round(sharpness(gray), 2),
+        "p5": float(p5),
+        "p95": float(p95),
+    }
 
 
 def run(cmd):
@@ -71,21 +89,56 @@ def run(cmd):
 
 
 def analyze_video(path):
-    p = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-             "stream=width,height:format=duration:format_tags=creation_time", "-of", "json", path])
+    p = run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height:format=duration:format_tags=creation_time",
+            "-of",
+            "json",
+            path,
+        ]
+    )
     try:
         info = json.loads(p.stdout)
-        out = {"w": info["streams"][0]["width"], "h": info["streams"][0]["height"],
-               "duration": float(info["format"]["duration"]),
-               "taken": info["format"].get("tags", {}).get("creation_time")}
+        out = {
+            "w": info["streams"][0]["width"],
+            "h": info["streams"][0]["height"],
+            "duration": float(info["format"]["duration"]),
+            "taken": info["format"].get("tags", {}).get("creation_time"),
+        }
     except (ValueError, KeyError, IndexError):
         return {"error": p.stderr.strip()[:200] or "no readable video stream"}
     # ponytail: keyframes only (~1/s on phones), so damage between keyframes is missed; decode all if it matters
-    p = run(["ffmpeg", "-v", "error", "-threads", "2", "-skip_frame", "nokey", "-i", path, "-an",
-             "-vf", "scale=480:-2,format=yuv420p,signalstats,blurdetect,metadata=print:file=-",
-             "-fps_mode", "passthrough", "-f", "null", "-"])
+    p = run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-threads",
+            "2",
+            "-skip_frame",
+            "nokey",
+            "-i",
+            path,
+            "-an",
+            "-vf",
+            "scale=480:-2,format=yuv420p,signalstats,blurdetect,metadata=print:file=-",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+
     def values(key):
         return [float(v) for v in re.findall(rf"^lavfi\.{key}=(-?[\d.]+)", p.stdout, re.M)]
+
     luma, diff, blur = values(r"signalstats\.YAVG"), values(r"signalstats\.YDIF")[1:], values("blur")
     if not luma:
         return {"error": p.stderr.strip()[:200] or "no decodable frames"}
@@ -123,8 +176,13 @@ def problems(m):
 def live_pairs(paths, metrics):
     """-> {photo: its Live Photo video}. The two halves are judged, moved and restored as one."""
     photos = {os.path.normcase(os.path.splitext(p)[0]): p for p in paths if Path(p).suffix.lower() in PHOTO}
-    return {photos[k]: p for p in paths if Path(p).suffix.lower() == ".mov" and metrics[p].get("duration", 99) <= LIVE_SECONDS
-            and (k := os.path.normcase(os.path.splitext(p)[0])) in photos}
+    return {
+        photos[k]: p
+        for p in paths
+        if Path(p).suffix.lower() == ".mov"
+        and metrics[p].get("duration", 99) <= LIVE_SECONDS
+        and (k := os.path.normcase(os.path.splitext(p)[0])) in photos
+    }
 
 
 def preview(path, folder):
@@ -159,12 +217,14 @@ def czkawka(kind, dirs, files, *extra, aliases=None):
             sys.exit(f"czkawka {kind} failed ({p.returncode}):\n{p.stdout[-1000:]}{p.stderr[-1000:]}")
         data = json.loads(out.read_text("utf-8")) if out.exists() else []
     groups = []
+
     def walk(node):  # each mode nests its groups differently; a group is always a list of {path: ...}
         if isinstance(node, list) and node and all(isinstance(x, dict) and "path" in x for x in node):
             groups.append([real[k] for x in node if (k := os.path.normcase(os.path.normpath(x["path"]))) in real])
         elif isinstance(node, (list, dict)):
             for x in node.values() if isinstance(node, dict) else node:
                 walk(x)
+
     walk(data)
     return groups
 
@@ -197,8 +257,17 @@ def breakdown(files, metrics, groups, poor):
         if g["kind"] == "similar":
             t = [when(p, metrics[p]) for p in [g["keep"], *(r["path"] for r in g["rejects"])]]
             s = (max(t) - min(t)).total_seconds() if all(t) else None
-            gaps["unknown" if s is None else "within a minute" if s <= 60 else "within an hour" if s <= 3600
-                 else "within a day" if s <= 86400 else "over a day apart"] += 1
+            gaps[
+                "unknown"
+                if s is None
+                else "within a minute"
+                if s <= 60
+                else "within an hour"
+                if s <= 3600
+                else "within a day"
+                if s <= 86400
+                else "over a day apart"
+            ] += 1
     print("Similar groups taken:", ", ".join(f"{n} {k}" for k, n in gaps.items()))
     why = [w.split(" (")[0] for ws in poor.values() for w in ws]
     print("Poor quality:", ", ".join(f"{why.count(w)} {w}" for w in sorted(set(why))))
@@ -213,18 +282,28 @@ def decide(files, metrics, exact, similar, live=()):
         # identical bytes: prefer a whole Live Photo, then the copy filed in the deepest folder, then the plainest name
         keep = min(g, key=lambda p: (p not in live, -len(Path(p).parts), len(Path(p).name), p))
         rejects = [p for p in g if p != keep]
-        gone.update(rejects); kept.add(keep)
-        groups.append({"kind": "exact", "keep": keep,
-                       "rejects": [{"path": p, "why": "identical file"} for p in rejects]})
+        gone.update(rejects)
+        kept.add(keep)
+        groups.append(
+            {"kind": "exact", "keep": keep, "rejects": [{"path": p, "why": "identical file"} for p in rejects]}
+        )
     for g in similar:
         g = [p for p in g if p not in gone and "error" not in metrics[p]]
         if len(g) < 2:
             continue
         biggest = max(metrics[p]["w"] * metrics[p]["h"] for p in g)
-        def rank(p):
+
+        def rank(p, biggest=biggest):
             m = metrics[p]
-            return (round(m.get("duration", 0)), m["w"] * m["h"] >= 0.9 * biggest, bool(m["taken"]),
-                    Path(p).suffix.lower() in HEIC, m.get("sharp", 0), files[p])
+            return (
+                round(m.get("duration", 0)),
+                m["w"] * m["h"] >= 0.9 * biggest,
+                bool(m["taken"]),
+                Path(p).suffix.lower() in HEIC,
+                m.get("sharp", 0),
+                files[p],
+            )
+
         keep = max(g, key=rank)
         kt, km = capture_time(keep, metrics[keep]), metrics[keep]
         rejects = []
@@ -239,7 +318,8 @@ def decide(files, metrics, exact, similar, live=()):
                 r.update(why=f"looks similar, but dated {max(1, abs(a - b).days)}+ days apart", unsure=True)
             rejects.append(r)
         if rejects:
-            kept.add(keep); gone.update(r["path"] for r in rejects)
+            kept.add(keep)
+            gone.update(r["path"] for r in rejects)
             groups.append({"kind": "similar", "keep": keep, "rejects": rejects})
     return groups
 
@@ -258,60 +338,42 @@ def thumb(path, outdir):
                     im.thumbnail((320, 320))
                     im.save(dest, quality=80, icc_profile=im.info.get("icc_profile"))
         except Exception:
-            pass  # unreadable file: the report shows its name without a picture
-    return path, f"thumbs/{name}" if dest.exists() else None
+            pass  # unreadable file: the review shows its name without a picture
 
 
-CSS = """:root{color-scheme:light dark}body{font:15px/1.5 system-ui;margin:2rem auto;max-width:1200px;padding:0 1rem}
-.g{display:flex;flex-wrap:wrap;gap:12px;padding:12px 0;border-bottom:1px solid #8884}
-figure{margin:0;width:220px}figure img{width:100%;height:170px;object-fit:contain;background:#8882;border:3px solid #c0392b}
-.keep img{border-color:#27ae60}.near img{border-color:#8886}figcaption{font-size:12px;overflow-wrap:anywhere}"""
-
-
-def write_report(outdir, files, metrics, groups, poor, near, roots, live):
-    shown = {p for g in groups for p in [g["keep"], *(r["path"] for r in g["rejects"])]} | set(poor) | set(near)
+def write_report(outdir, files, metrics, groups, poor, live):
+    """Write report.json and the thumbnails review.py shows. -> summary counts"""
+    shown = {p for g in groups for p in [g["keep"], *(r["path"] for r in g["rejects"])]} | set(poor)
     (outdir / "thumbs").mkdir(exist_ok=True)
     with ThreadPoolExecutor(8) as ex:
-        thumbs = dict(ex.map(lambda p: thumb(p, outdir), sorted(shown)))
-
-    def fig(p, label, cls=""):
-        m = metrics[p]
-        rel = next((os.path.relpath(p, r) for r in roots if Path(p).is_relative_to(r)), p)
-        bits = [f"{m['w']}×{m['h']}" if "w" in m else "", f"{files[p] / 1e6:.1f} MB",
-                f"sharpness {m['sharp']:.0f}" if "sharp" in m else "",
-                f"{m['duration']:.0f}s, blur {m['blur']}" if "duration" in m else ""]
-        img = f'<img loading="lazy" src="{thumbs[p]}" alt="">' if thumbs.get(p) else ""
-        return (f'<figure class="{cls}"><a href="{html.escape(Path(p).as_uri())}">{img}</a><figcaption>'
-                f'<b>{html.escape(label)}</b><br>{html.escape(rel)}<br>{", ".join(filter(None, bits))}</figcaption></figure>')
-
-    def section(title, note, body):
-        return f"<h2>{title}</h2><p>{note}</p>{body or '<p>None found.</p>'}"
-
-    def group_html(kind):
-        return "".join('<div class="g">' + fig(g["keep"], "KEEP", "keep")
-                       + "".join(fig(r["path"], r["why"]) for r in g["rejects"]) + "</div>"
-                       for g in groups if g["kind"] == kind)
-
-    rejected = {r["path"] for g in groups for r in g["rejects"]} | set(poor)
-    dup = sum(len(g["rejects"]) for g in groups if g["kind"] == "exact")
-    sim = sum(len(g["rejects"]) for g in groups if g["kind"] == "similar")
-    summary = {"scanned": len(files), "exact_duplicates": dup, "similar": sim, "poor_quality": len(poor),
-               "rejected_files": len(rejected), "rejected_mb": round(sum(files[p] for p in rejected) / 1e6)}
-    page = [f"<!doctype html><meta charset=utf-8><title>Photo cull report</title><style>{CSS}</style>",
-            f"<h1>Photo cull report</h1><p>{len(files)} files scanned. {len(rejected)} suggested for removal "
-            f"({summary['rejected_mb']} MB). Nothing has been moved or deleted.</p>",
-            section("Exact duplicates", f"{dup} files are byte-for-byte copies of the green one.", group_html("exact")),
-            section("Similar shots", f"{sim} files look like the green one, which is the suggested keeper.", group_html("similar")),
-            section("Poor quality", f"{len(poor)} files, worst first.",
-                    '<div class="g">' + "".join(fig(p, ", ".join(poor[p])) for p in poor) + "</div>" if poor else ""),
-            section("Not flagged, but close", f"The {len(near)} photos just above the blur cutoff of {BLUR_CUTOFF:g}. "
-                    "Bad photos here mean the cutoff should go up; good photos flagged above mean it should go down.",
-                    '<div class="g">' + "".join(fig(p, "close call", "near") for p in near) + "</div>" if near else "")]
-    (outdir / "report.html").write_text("\n".join(page), "utf-8")
-    (outdir / "report.json").write_text(json.dumps({
-        "summary": summary, "groups": groups, "poor": poor, "live": live,
-        "files": {p: {**metrics[p], "bytes": files[p], "capture_time": capture_time(p, metrics[p])} for p in files},
-    }, indent=1), "utf-8")
+        list(ex.map(lambda p: thumb(p, outdir), sorted(shown)))
+    rejects = {
+        kind: [r["path"] for g in groups if g["kind"] == kind for r in g["rejects"]] for kind in ("exact", "similar")
+    }
+    rejected = {*rejects["exact"], *rejects["similar"], *poor}
+    summary = {
+        "scanned": len(files),
+        "exact_duplicates": len(rejects["exact"]),
+        "similar": len(rejects["similar"]),
+        "poor_quality": len(poor),
+        "rejected_files": len(rejected),
+        "rejected_mb": round(sum(files[p] for p in rejected) / 1e6),
+    }
+    (outdir / "report.json").write_text(
+        json.dumps(
+            {
+                "summary": summary,
+                "groups": groups,
+                "poor": poor,
+                "live": live,
+                "files": {
+                    p: {**metrics[p], "bytes": files[p], "capture_time": capture_time(p, metrics[p])} for p in files
+                },
+            },
+            indent=1,
+        ),
+        "utf-8",
+    )
     return summary
 
 
@@ -326,8 +388,7 @@ def main(argv=None):
         sys.exit("OUTDIR must be outside the scanned folders")
     outdir.mkdir(parents=True, exist_ok=True)
 
-    stats = {str(p): p.stat() for r in roots for p in r.rglob("*")
-             if p.suffix.lower() in PHOTO | VIDEO and p.is_file()}
+    stats = {str(p): p.stat() for r in roots for p in r.rglob("*") if p.suffix.lower() in PHOTO | VIDEO and p.is_file()}
     files = {p: s.st_size for p, s in sorted(stats.items())}
     if not files:
         sys.exit("No photos or videos found")
@@ -341,10 +402,10 @@ def main(argv=None):
     print(f"{len(files)} files, {len(photos)} photos and {len(videos)} videos to score", flush=True)
     try:
         with ProcessPoolExecutor() as ex:
-            for p, m in zip(photos, ex.map(analyze_photo, photos, chunksize=8)):
+            for p, m in zip(photos, ex.map(analyze_photo, photos, chunksize=8), strict=False):
                 cache[key[p]] = m
         with ThreadPoolExecutor(8) as ex:
-            for p, m in zip(videos, ex.map(analyze_video, videos)):
+            for p, m in zip(videos, ex.map(analyze_video, videos), strict=False):
                 cache[key[p]] = m
     finally:  # keep finished work if interrupted
         cache_file.write_text(json.dumps(cache), "utf-8")
@@ -360,21 +421,21 @@ def main(argv=None):
     previews = outdir / "heic-previews"
     previews.mkdir(exist_ok=True)
     with ProcessPoolExecutor() as ex:
-        aliases = {a: p for p, a in zip(heic, ex.map(preview, heic, [previews] * len(heic), chunksize=8)) if a}
+        aliases = {
+            a: p for p, a in zip(heic, ex.map(preview, heic, [previews] * len(heic), chunksize=8), strict=False) if a
+        }
     for old in previews.iterdir():  # of photos that have since moved, or from scanning another folder
         if str(old) not in aliases:
             old.unlink()
-    similar = czkawka("image", roots + [previews] * bool(heic), files, "-z", "Triangle", "-s", str(SIMILARITY),
-                      aliases=aliases) + czkawka("video", roots, files)
+    similar = czkawka(
+        "image", roots + [previews] * bool(heic), files, "-z", "Triangle", "-s", str(SIMILARITY), aliases=aliases
+    ) + czkawka("video", roots, files)
     groups = decide(files, metrics, exact, similar, live)
     rejected = {r["path"] for g in groups for r in g["rejects"]}
     poor = {p: why for p in files if p not in rejected and (why := problems(metrics[p]))}
     poor = dict(sorted(poor.items(), key=lambda kv: metrics[kv[0]].get("sharp", -1)))
-    near = sorted((p for p in files if p not in rejected and p not in poor and "sharp" in metrics[p]),
-                  key=lambda p: metrics[p]["sharp"])[:NEAR_MISSES]
-    print(json.dumps(write_report(outdir, files, metrics, groups, poor, near, roots, live), indent=1))
+    print(json.dumps(write_report(outdir, files, metrics, groups, poor, live), indent=1))
     breakdown(files, metrics, groups, poor)
-    print(outdir / "report.html")
 
 
 if __name__ == "__main__":
