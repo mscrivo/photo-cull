@@ -1,0 +1,3 @@
+#!/bin/sh
+# the quick checks; CI also runs the tests
+exec mise run lint

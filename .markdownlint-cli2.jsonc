@@ -1,0 +1,5 @@
+{
+  "globs": ["*.md"],
+  // long links and tables don't wrap
+  "config": { "MD013": false }
+}
