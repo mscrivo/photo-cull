@@ -44,7 +44,9 @@ def test(tmp_path):
         with patch("tkinter.filedialog.askdirectory", lambda **k: ""):
             assert exits("--port", 1) == "No folder chosen." and not ran
         app.main([str(photos), "--port", "1"])
-        assert ran == ["sort", "scan", "review"] and app.start_folder() == photos
+        assert ran == ["scan", "review"] and app.start_folder() == photos
+        app.main([str(photos), "--port", "1", "--sort-by-year"])
+        assert ran[2:] == ["sort", "scan", "review"]
 
 
 def test_launcher_line_endings():

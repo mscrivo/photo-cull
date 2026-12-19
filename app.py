@@ -1,6 +1,6 @@
-"""Choose a folder, then sort, scan and review it. Started by photo-cull.cmd.
+"""Choose a folder, then scan and review it. Started by photo-cull.cmd.
 
-uv run app.py [FOLDER] [--port N]
+uv run app.py [FOLDER] [--sort-by-year] [--port N]
 """
 
 import argparse
@@ -59,6 +59,7 @@ def pick():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", nargs="?", type=Path)
+    ap.add_argument("--sort-by-year", action="store_true", help="first offer to move loose files into year folders")
     ap.add_argument("--port", type=int, default=review.PORT)
     ap.add_argument("--version", action="version", version=review.VERSION)
     a = ap.parse_args(argv)
@@ -71,8 +72,10 @@ def main(argv=None):
     REPORT.mkdir(parents=True, exist_ok=True)
     LAST.write_text(str(folder), "utf-8")
     print(f"photo-cull {review.VERSION}\nPhotos: {folder}\n")
-    organize.main([str(folder)])
-    print("\nScanning. The first time can take a while; this changes nothing.", flush=True)
+    if a.sort_by_year:  # before the scan, which records where every file is
+        organize.main([str(folder)])
+        print()
+    print("Scanning. The first time can take a while; this changes nothing.", flush=True)
     cull.main([str(folder), "-o", str(REPORT)])
     print("\nOpening the review in your browser. Keep this window open until you're done.", flush=True)
     review.main([str(REPORT), "-q", str(QUARANTINE), "-p", str(a.port)])
