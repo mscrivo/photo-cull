@@ -6,10 +6,7 @@
 set -euo pipefail
 
 repo=https://github.com/mscrivo/photo-cull
-uv_version=0.14.0
-czkawka_url=https://github.com/qarmin/czkawka/releases/download/12.0.2
-# BtbN deletes its daily builds after two weeks, but keeps the last one of each month for two years
-ffmpeg_url=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45
+uv_version=0.14.0 # Renovate updates this, and the tools in main
 
 die() {
     echo "photo-cull: $*" >&2
@@ -34,22 +31,24 @@ main() {
     done
 
     [ "$(uname -s)" = Linux ] || die 'this installer is for Linux. The README has the one for Windows.'
-    local czkawka czkawka_sha ffmpeg ffmpeg_sha
+    # The version and SHA-256 of each tool. Renovate updates them, and finds them by this layout (see renovate.json).
+    local czkawka ffmpeg czkawka_file ffmpeg_file
     case $(uname -m) in
         x86_64)
-            czkawka=linux_czkawka_cli_x86_64
-            czkawka_sha=61e7e8ac3f42338957ddc0739df653b9df6ff2958cab3b4cce14663b39c40843
-            ffmpeg='ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1'
-            ffmpeg_sha=1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
+            czkawka='12.0.2 61e7e8ac3f42338957ddc0739df653b9df6ff2958cab3b4cce14663b39c40843'
+            ffmpeg='v8.1.3-2 1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6'
+            czkawka_file=linux_czkawka_cli_x86_64
+            ffmpeg_file=portable_linux64-gpl.tar.xz
             ;;
         aarch64 | arm64)
-            czkawka=linux_czkawka_cli_arm64
-            czkawka_sha=3a65408ca30036cf1cd993112bde6288e13c870842d12131dee8b4e435325c38
-            ffmpeg='ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1'
-            ffmpeg_sha=4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f
+            czkawka='12.0.2 3a65408ca30036cf1cd993112bde6288e13c870842d12131dee8b4e435325c38'
+            ffmpeg='v8.1.3-2 6522585818059cc886363fb1dee86ac9b8579fec3b914337fb92974ef9eb9884'
+            czkawka_file=linux_czkawka_cli_arm64
+            ffmpeg_file=portable_linuxarm64-gpl.tar.xz
             ;;
         *) die "there are no ready-made tools for this kind of processor ($(uname -m))." ;;
     esac
+    local czkawka_version=${czkawka% *} czkawka_sha=${czkawka#* } ffmpeg_version=${ffmpeg% *} ffmpeg_sha=${ffmpeg#* }
     local need
     for need in curl tar gzip xz sha256sum; do
         command -v "$need" >/dev/null || die "this needs $need. Install it with your package manager, then try again."
@@ -71,7 +70,7 @@ main() {
         echo "photo-cull needs these free tools, kept in $tools:"
         [ -z "$get_uv" ] || echo '   uv, which sets up Python privately (https://docs.astral.sh/uv/)'
         [ -z "$get_czkawka" ] || echo '   Czkawka, about 30 MB (https://github.com/qarmin/czkawka)'
-        [ -z "$get_ffmpeg" ] || echo '   FFmpeg, about 60 MB (https://ffmpeg.org, built by https://github.com/BtbN/FFmpeg-Builds)'
+        [ -z "$get_ffmpeg" ] || echo '   FFmpeg, about 60 MB (https://ffmpeg.org, built by https://github.com/jellyfin/jellyfin-ffmpeg)'
         echo 'Continuing also accepts their licence terms.'
         if [ -z "$yes" ]; then
             local answer=''
@@ -107,15 +106,18 @@ main() {
     fi
     if [ -n "$get_czkawka" ]; then
         echo 'Downloading Czkawka'
-        download "$czkawka_url/$czkawka" "$tmp/tools/czkawka_cli" "$czkawka_sha"
+        download "https://github.com/qarmin/czkawka/releases/download/$czkawka_version/$czkawka_file" "$tmp/tools/czkawka_cli" "$czkawka_sha"
         chmod +x "$tmp/tools/czkawka_cli"
         "$tmp/tools/czkawka_cli" --version >/dev/null || die 'Czkawka does not run on this system. It needs glibc 2.34 or newer.'
         echo "$czkawka_sha" >"$tmp/tools/czkawka.sha256"
     fi
     if [ -n "$get_ffmpeg" ]; then
         echo 'Downloading FFmpeg'
-        download "$ffmpeg_url/$ffmpeg.tar.xz" "$tmp/ffmpeg.tar.xz" "$ffmpeg_sha"
-        tar -xJf "$tmp/ffmpeg.tar.xz" -C "$tmp/tools" --strip-components=2 "$ffmpeg/bin/ffmpeg" "$ffmpeg/bin/ffprobe"
+        download "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/$ffmpeg_version/jellyfin-ffmpeg_${ffmpeg_version#v}_$ffmpeg_file" \
+            "$tmp/ffmpeg.tar.xz" "$ffmpeg_sha"
+        mkdir "$tmp/ffmpeg"
+        tar -xJf "$tmp/ffmpeg.tar.xz" -C "$tmp/ffmpeg"
+        find "$tmp/ffmpeg" -type f \( -name ffmpeg -o -name ffprobe \) -exec mv -t "$tmp/tools" {} +
         for need in ffmpeg ffprobe; do
             "$tmp/tools/$need" -version >/dev/null || die 'FFmpeg does not run on this system.'
         done
