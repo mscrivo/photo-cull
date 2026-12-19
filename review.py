@@ -46,7 +46,10 @@ CHUNK = 4 << 20  # video is served in pieces this big
 MEDIA_CACHE = "private, max-age=600"
 
 WEB = Path(__file__).parent / "web"
-ASSETS = {"/web/review.css": "text/css; charset=utf-8", "/web/review.js": "text/javascript; charset=utf-8"}
+ASSETS = {
+    "/web/review.css": (WEB / "review.css", "text/css; charset=utf-8"),
+    "/web/review.js": (WEB / "review.js", "text/javascript; charset=utf-8"),
+}
 CSP = "default-src 'self'; frame-ancestors 'none'"  # nothing inline and nothing from other sites can run
 TEMPLATES = Environment(
     loader=FileSystemLoader(WEB), autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True
@@ -412,7 +415,8 @@ def serve(review, port):
                 page = review.page(kind, token, int(n) if n.isdecimal() else 1)
                 return self.reply(200, page, "text/html; charset=utf-8")
             if path in ASSETS:
-                return self.reply(200, (WEB / Path(path).name).read_bytes(), ASSETS[path])
+                file, ctype = ASSETS[path]
+                return self.reply(200, file.read_bytes(), ctype)
             folder, _, name = path.removeprefix("/").partition("/")
             original = review.ids.get(name.removesuffix(".jpg"))  # only files in the report or the log are served
             try:

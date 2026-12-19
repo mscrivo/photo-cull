@@ -135,6 +135,7 @@ def test(tmp_path):
         assert status("/", Host="evil.example") == 403
         assert status("/move", b"{}") == 403, "accepted a POST without the token"
         assert status("/thumbs/..%2freport.json") == status("/thumbs/../report.json") == 404
+        assert status("/web/review.js") == 200 and status("/web/../review.py") == status("/web/review.html") == 404
         with pytest.raises(OSError):  # two copies must not share a port
             serve(r, int(base.rsplit(":", 1)[1]))
 
