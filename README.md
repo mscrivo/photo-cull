@@ -35,9 +35,8 @@ winget: [uv](https://docs.astral.sh/uv/) (which sets up Python privately), [FFmp
 
 | Step | Script | Changes files? |
 | --- | --- | --- |
-| 1. Sort loose files into year folders | `organize.py` | Moves, after asking |
-| 2. Scan and write a report | `cull.py` | No |
-| 3. Review in the browser | `review.py` | Moves ticked files to quarantine, with undo |
+| 1. Scan and write a report | `cull.py` | No |
+| 2. Review in the browser | `review.py` | Moves ticked files to quarantine, with undo |
 
 Nothing is ever deleted. Output goes to `Documents\photo-cull-report` and `Documents\photo-cull-quarantine`.
 If your photos sync to Dropbox, OneDrive or similar, moving a file to quarantine removes it there too. Empty the quarantine folder yourself once you're sure.
@@ -50,6 +49,18 @@ The **Quarantine** tab shows everything removed so far, to skim and put back.
 Reads JPG, PNG, GIF, HEIC, MP4 and MOV. A Live Photo's picture and video are kept, removed and put back together.
 
 Scores are cached, so later scans only process new or moved files. Cutoffs are at the top of `cull.py`.
+
+## Optional: sort loose files into year folders
+
+Copy the photo-cull shortcut, open the copy's **Properties** and add `--sort-by-year` to the end of **Target**. Started
+that way, photo-cull first offers to move photos and videos lying loose in your folder into `2023`, `2024` and so on. It
+shows how many and asks before moving. Files from the current year stay where they are. There is no undo for this step.
+
+To only sort, without a scan:
+
+```shell
+uv run organize.py FOLDER [--include-current-year]
+```
 
 ## Optional: also remove them from Google Photos
 
@@ -92,7 +103,7 @@ Running any of the checks once also switches on a pre-commit hook, which runs `m
 Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the check to pass, then:
 
 ```shell
-gh release create v0.3.0 --generate-notes
+gh release create v0.4.0 --generate-notes
 ```
 
 ## Licence
