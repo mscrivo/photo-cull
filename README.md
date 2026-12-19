@@ -121,10 +121,11 @@ Running any of the checks once also switches on a pre-commit hook, which runs `m
 
 ## Releasing
 
-Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the check to pass, then:
+Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the checks to pass. Write notes for users,
+like those of [earlier releases](https://github.com/mscrivo/photo-cull/releases), in a file outside this folder, then:
 
 ```shell
-gh release create v0.5.0 --generate-notes
+gh release create v0.5.0 --title "photo-cull 0.5.0" --notes-file NOTES.md
 ```
 
 ## Licence

@@ -5,6 +5,7 @@
 .githooks export-ignore
 .github export-ignore
 .markdownlint-cli2.jsonc export-ignore
+AGENTS.md export-ignore
 biome.json export-ignore
 mise.toml export-ignore
 package.json export-ignore
