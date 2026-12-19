@@ -81,7 +81,7 @@ JavaScript, with no build step). pnpm installs Biome and nothing else. One test 
 
 Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the check to pass, then:
 
-    gh release create v0.1.0 --generate-notes
+    gh release create v0.2.0 --generate-notes
 
 ## Licence
 
