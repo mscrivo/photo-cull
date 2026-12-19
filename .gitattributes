@@ -10,3 +10,4 @@ mise.toml export-ignore
 package.json export-ignore
 pnpm-lock.yaml export-ignore
 test_*.py export-ignore
+tsconfig.json export-ignore

@@ -14,7 +14,7 @@ depends = ["lint", "test"]
 [tasks.lint]
 description = "The quick checks, also run before each commit"
 depends = ["packages"]
-run = ["ruff check", "ruff format --check", "pnpm exec biome ci --error-on-warnings", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
+run = ["ruff check", "ruff format --check", "pnpm exec biome ci --error-on-warnings", "pnpm exec tsc", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
 
 [tasks.fix]
 description = "Format the code and fix what can be fixed automatically"

@@ -2,21 +2,38 @@
 // moves the matches to Google's trash. Uses Google Photos' undocumented web requests, as worked out by
 // https://github.com/xob0t/Google-Photos-Toolkit (MIT), so it may stop working if Google changes them.
 (() => {
+  /** @type {string[]} */
   const HASHES = [
     /*HASHES*/
   ];
-  const G = window.WIZ_global_data,
-    SAVED = 'photo-cull-trashed',
+  /** @type {Record<string, string>} */
+  const G = Reflect.get(window, 'WIZ_global_data') ?? {}; // what Google's page knows about the signed-in account
+  const SAVED = 'photo-cull-trashed',
     BATCH = 50;
-  if (location.hostname !== 'photos.google.com' || !G || !G.SNlM0e)
-    return alert('Open photos.google.com and sign in first.');
+  if (location.hostname !== 'photos.google.com' || !G.SNlM0e) return alert('Open photos.google.com and sign in first.');
   document.getElementById('photo-cull')?.remove();
 
+  /** @typedef {{ key: string, time: number }} Item */
+
+  /** @param {number} ms */
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  /**
+   * @template T
+   * @param {T[]} a
+   * @param {number} n
+   */
   const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+  /** @type {() => string[]} */
   const saved = () => JSON.parse(localStorage.getItem(SAVED) || '[]');
+  /** @param {string[]} keys */
   const save = (keys) => localStorage.setItem(SAVED, JSON.stringify([...new Set(keys)]));
 
+  /**
+   * Google's answers are nested lists without names, so they can't be typed.
+   * @param {string} id
+   * @param {unknown[]} data
+   * @returns {Promise<any>}
+   */
   async function rpc(id, data) {
     const query = new URLSearchParams({
       rpcids: id,
@@ -50,6 +67,7 @@
   }
 
   async function trashKeys() {
+    /** @type {Set<string>} */
     const keys = new Set();
     let page = null;
     do {
@@ -60,12 +78,14 @@
     return keys;
   }
 
-  let found = null; // [{key, time}] in the library and not yet in the trash
+  /** @type {Item[] | null} */
+  let found = null; // in the library and not yet in the trash
 
   async function check() {
     found = null;
-    const wanted = new Set(HASHES),
-      hits = new Map();
+    const wanted = new Set(HASHES);
+    /** @type {Map<string, number>} */
+    const hits = new Map();
     for (const [i, part] of chunks(HASHES, 100).entries()) {
       say(`Looking up ${Math.min((i + 1) * 100, HASHES.length)} of ${HASHES.length}...`);
       for (const [hash, item] of (await rpc('swbisb', [part, null, 3, 0]))[0] || []) {
@@ -82,7 +102,9 @@
     );
   }
 
+  /** @param {number} limit */
   async function trash(limit) {
+    if (!found) return;
     const todo = found.slice(0, limit);
     if (
       !todo.length ||
@@ -128,6 +150,11 @@
   }
 
   // built without innerHTML, which Google's page blocks
+  /**
+   * @template {keyof HTMLElementTagNameMap} K
+   * @param {K} tag
+   * @param {string} text
+   */
   const el = (tag, text, style = '') => Object.assign(document.createElement(tag), { textContent: text, style });
   const box = el(
     'div',
@@ -138,10 +165,17 @@
   box.id = 'photo-cull';
   const status = el('p', 'Start with "Check". It changes nothing.', 'white-space:pre-line;margin:8px 0');
   status.id = 'photo-cull-status';
+  /** @param {string} t */
   const say = (t) => {
     status.textContent = t;
   };
+  /** @type {{ b: HTMLButtonElement, enabled: () => boolean }[]} */
   const buttons = [];
+  /**
+   * @param {string} text
+   * @param {() => unknown} run
+   * @param {() => boolean} enabled
+   */
   const button = (text, run, enabled) => {
     const b = el('button', text, 'margin:4px 6px 0 0;padding:6px 12px;font:inherit');
     b.onclick = async () => {
@@ -150,7 +184,7 @@
       });
       try {
         await run();
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         found = null;
         say(`Stopped: ${e.message}. Click Check to see where things stand.`);
       }
@@ -168,12 +202,12 @@
   button(
     'Trash 10',
     () => trash(10),
-    () => found?.length > 0,
+    () => !!found?.length,
   );
   button(
     'Trash all',
     () => trash(Infinity),
-    () => found?.length > 0 && saved().length > 0,
+    () => !!found?.length && saved().length > 0,
   ); // only after a trial of 10
   button('Put back', putBack, () => saved().length > 0);
   button(
