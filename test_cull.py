@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -110,3 +111,19 @@ def test_unsure():
     }
     (g,) = cull.decide(dict.fromkeys(m, 1), m, [], [["a", "b", "c"]])
     assert g["keep"] == "a" and [bool(r.get("unsure")) for r in g["rejects"]] == [False, True], g
+
+
+def test_progress(capsys):
+    assert list(cull.progress("photos", iter("abc"), 3)) == ["a", "b", "c"]
+    assert list(cull.progress("photos", iter(""), 0)) == []
+    assert capsys.readouterr().out == "  photos: 3 done\n"  # one plain line when the output goes to a file
+    with patch("sys.stdout.isatty", return_value=True), patch("time.monotonic", side_effect=[0, 60, 120, 180]):
+        list(cull.progress("photos", iter("abc"), 3))
+    lines = [line.rstrip() for line in capsys.readouterr().out.split("\r")]
+    assert lines[1:] == [
+        "  photos: 0 of 3",
+        "  photos: 1 of 3, about 2 min left",
+        "  photos: 2 of 3, about 1 min left",
+        "  photos: 3 of 3, about 1 min left",
+        "  photos: 3 done",
+    ], lines
