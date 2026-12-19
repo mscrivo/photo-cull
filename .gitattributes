@@ -9,5 +9,7 @@ biome.json export-ignore
 mise.toml export-ignore
 package.json export-ignore
 pnpm-lock.yaml export-ignore
+conftest.py export-ignore
+renovate.json export-ignore
 test_*.py export-ignore
 tsconfig.json export-ignore

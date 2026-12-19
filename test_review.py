@@ -1,6 +1,8 @@
 """Moves, refusals and undo on throwaway files."""
 
 import json
+import re
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -10,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 from PIL import ImageFilter
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
 import cull
 from review import NothingLeft, Review, digest, serve
@@ -100,10 +102,11 @@ def test(tmp_path):
         r.move([key["poor"]], [P["bad"]])
     Path(P["bad"]).write_bytes(before["bad.jpg"])
 
-    with open(P["a2"], "rb"):  # open elsewhere: must fail cleanly, leaving no stray copy
-        res = r.move([key["exact"]], [P["a2"]])
-    assert res["moved"] == 0 and res["failed"] and everything() == before
-    assert not list((t / "q").rglob("*.jpg")) and r.undo() == {"moved": 0, "failed": []}
+    if sys.platform == "win32":  # other systems can move a file that is in use
+        with open(P["a2"], "rb"):  # open elsewhere: must fail cleanly, leaving no stray copy
+            res = r.move([key["exact"]], [P["a2"]])
+        assert res["moved"] == 0 and res["failed"] and everything() == before
+        assert not list((t / "q").rglob("*.jpg")) and r.undo() == {"moved": 0, "failed": []}
 
     thumb = cull.thumb_path(P["a"], t / "rep")
     thumb.parent.mkdir()
@@ -133,6 +136,12 @@ def test(tmp_path):
         assert status("/full/nope") == status("/full/") == 404
         assert status("/full/" + digest(P["a"]), Host="evil.example") == 403
         assert status("/", Host="evil.example") == 403
+        with patch("review.open_file") as opened:
+            ask = json.dumps({"path": P["a2"]}).encode()
+            token = re.search(r'data-token="([^"]+)"', get("/").decode())[1]
+            assert status("/open", ask) == 403 and not opened.called
+            assert status("/open", ask, **{"X-Token": token}) == 200
+        opened.assert_called_once_with(r.quarantined()[P["a2"]])  # where it is now
         assert status("/move", b"{}") == 403, "accepted a POST without the token"
         assert status("/thumbs/..%2freport.json") == status("/thumbs/../report.json") == 404
         assert status("/web/review.js") == 200 and status("/web/../review.py") == status("/web/review.html") == 404
@@ -199,8 +208,8 @@ def test_better_shot(tmp_path):
     assert r.better(P["10.00.00"]) == [] and r.page("poor", "t").count(" checked>") == 0
 
 
-def test_in_browser(tmp_path):
-    """Click through the page in Edge, and check what happens to the files."""
+def test_in_browser(tmp_path, browser):
+    """Click through the page, and check what happens to the files."""
     t = tmp_path.resolve()
     src = t / "in"
     src.mkdir()
@@ -216,12 +225,8 @@ def test_in_browser(tmp_path):
     def there():
         return (a.exists(), b.exists())
 
-    with (
-        serving(Review(t / "rep", t / "q")) as base,
-        sync_playwright() as p,
-        p.chromium.launch(channel="msedge") as edge,
-    ):
-        page = edge.new_page()
+    with serving(Review(t / "rep", t / "q")) as base:
+        page = browser.new_page()
         page.set_default_timeout(10_000)
         problems = []
         page.on("pageerror", lambda e: problems.append(str(e)))

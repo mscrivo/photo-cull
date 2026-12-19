@@ -3,7 +3,9 @@
 Finds duplicate, near-duplicate and poor-quality photos and videos, then lets you review and quarantine them.
 Everything runs locally: no photos leave the computer, and nothing is deleted.
 
-## Install (Windows 10 or 11)
+## Install
+
+### Windows 10 or 11
 
 Open **PowerShell** from the Start menu, paste this line and press Enter:
 
@@ -14,6 +16,22 @@ irm https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.ps1 | iex
 This downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) and adds **photo-cull** to your
 desktop and Start menu. Run the same line again to update. To uninstall, delete the two shortcuts and
 `%LOCALAPPDATA%\Programs\photo-cull`.
+
+### Linux
+
+Paste this line into a terminal and press Enter:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.sh | bash
+```
+
+This downloads the latest release and the free tools it needs, after asking, and adds **photo-cull** to your app menu and
+as a command. It needs no administrator rights, and works on 64-bit PCs and ARM with glibc 2.34 or newer, such as
+Ubuntu 22.04, Debian 12 or Fedora 35. Run the same line again to update. To uninstall:
+
+```shell
+rm -r ~/.local/share/photo-cull ~/.local/share/applications/photo-cull.desktop ~/.local/bin/photo-cull
+```
 
 ## What it looks like
 
@@ -29,16 +47,16 @@ Skim what you removed and put anything back:
 
 ## Run
 
-Start **photo-cull** and choose your photo folder. The first time, it lists the free tools it needs and installs them with
-winget: [uv](https://docs.astral.sh/uv/) (which sets up Python privately), [FFmpeg](https://ffmpeg.org/) and
-[Czkawka](https://github.com/qarmin/czkawka).
+Start **photo-cull** and choose your photo folder, or on Linux run `photo-cull FOLDER`. It uses these free tools, which
+Windows installs with winget the first time you start it: [uv](https://docs.astral.sh/uv/) (which sets up Python
+privately), [FFmpeg](https://ffmpeg.org/) and [Czkawka](https://github.com/qarmin/czkawka).
 
 | Step | Script | Changes files? |
 | --- | --- | --- |
 | 1. Scan and write a report | `cull.py` | No |
 | 2. Review in the browser | `review.py` | Moves ticked files to quarantine, with undo |
 
-Nothing is ever deleted. Output goes to `Documents\photo-cull-report` and `Documents\photo-cull-quarantine`.
+Nothing is ever deleted. Output goes to `photo-cull-report` and `photo-cull-quarantine` in your `Documents` folder.
 If your photos sync to Dropbox, OneDrive or similar, moving a file to quarantine removes it there too. Empty the quarantine folder yourself once you're sure.
 
 In the review page, **Compare** shows a group full screen: arrow keys change group, 1-9 keep/remove, click to zoom all
@@ -52,9 +70,10 @@ Scores are cached, so later scans only process new or moved files. Cutoffs are a
 
 ## Optional: sort loose files into year folders
 
-Copy the photo-cull shortcut, open the copy's **Properties** and add `--sort-by-year` to the end of **Target**. Started
-that way, photo-cull first offers to move photos and videos lying loose in your folder into `2023`, `2024` and so on. It
-shows how many and asks before moving. Files from the current year stay where they are. There is no undo for this step.
+On Windows, copy the photo-cull shortcut, open the copy's **Properties** and add `--sort-by-year` to the end of
+**Target**. On Linux, run `photo-cull --sort-by-year`. Started that way, photo-cull first offers to move photos and
+videos lying loose in your folder into `2023`, `2024` and so on. It shows how many and asks before moving. Files from
+the current year stay where they are. There is no undo for this step.
 
 To only sort, without a scan:
 
@@ -70,7 +89,8 @@ For anyone whose Google Photos holds the same original files as the scanned fold
 uv run google_photos.py QUARANTINEDIR LIBRARYDIR
 ```
 
-This copies a script to the clipboard. Open photos.google.com, press F12, paste it into the Console and use the panel:
+This copies a script to the clipboard (on Linux, with `wl-copy` or `xclip`) and also saves it in QUARANTINEDIR. Open
+photos.google.com, press F12, paste it into the Console and use the panel:
 **Check** only looks, **Trash 10** is a trial run, **Trash all** does the rest and **Put back** restores them.
 
 - Matches byte-identical files only. Copies that Google or another service changed are reported as not found.
@@ -81,12 +101,13 @@ This copies a script to the clipboard. Open photos.google.com, press F12, paste 
 
 ## Develop
 
-Install [mise](https://mise.jdx.dev), then in this folder:
+Install [mise](https://mise.jdx.dev). On Linux, also run `./install.sh` once: the tests use the Czkawka and FFmpeg it
+installs. Then, in this folder:
 
 ```shell
 mise trust
 mise install     # the exact tool versions, only for this folder
-mise run lint    # the quick checks: Ruff, Biome, TypeScript, markdownlint and the lock file
+mise run lint    # the quick checks: Ruff, ShellCheck, Biome, TypeScript, markdownlint and the lock file
 mise run check   # everything CI runs: the quick checks and the tests
 mise run fix     # format, and fix what can be fixed automatically
 mise run test -k browser   # only some of the tests
@@ -94,7 +115,7 @@ mise run test -k browser   # only some of the tests
 
 The Python files do the work; the review page is in `web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
 JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
-Two tests click through the review page and the Google Photos panel in Microsoft Edge.
+Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium on Linux.
 
 Running any of the checks once also switches on a pre-commit hook, which runs `mise run lint` before each commit.
 

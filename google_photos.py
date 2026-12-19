@@ -11,7 +11,9 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -40,6 +42,16 @@ def to_trash(quarantine, library):
     return sorted(set(prints) - kept), sum(h in kept for h in prints)
 
 
+def copy(text):
+    """Put text on the clipboard. -> whether that worked"""
+    tools = [["clip"]] if sys.platform == "win32" else [["wl-copy"], ["xclip", "-selection", "clipboard"]]
+    return any(
+        shutil.which(cmd[0])
+        and subprocess.run(cmd, input=text.encode("ascii"), stderr=subprocess.DEVNULL).returncode == 0
+        for cmd in tools
+    )
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("quarantine", type=Path)
@@ -53,8 +65,11 @@ def main(argv=None):
         f"{len(hashes)} files to look for in Google Photos. "
         f"Left out {skipped} whose identical copy is still in the library.\nWrote {out}"
     )
-    if subprocess.run(["clip"], input=js.encode("ascii")).returncode == 0:
-        print("Copied to the clipboard.")
+    print(
+        "Copied to the clipboard."
+        if copy(js)
+        else "Could not copy it to the clipboard. Open that file and copy its text."
+    )
 
 
 if __name__ == "__main__":
