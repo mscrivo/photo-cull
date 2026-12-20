@@ -1,7 +1,7 @@
 # photo-cull
 
 Finds duplicate, near-duplicate and poor-quality photos and videos, then lets you review and quarantine them.
-Everything runs locally: no photos leave the computer, and nothing is deleted.
+Everything runs locally: no photos leave the computer, and nothing is deleted automatically.
 
 ## Install
 
