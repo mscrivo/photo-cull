@@ -53,8 +53,8 @@ privately), [FFmpeg](https://ffmpeg.org/) and [Czkawka](https://github.com/qarmi
 
 | Step | Script | Changes files? |
 | --- | --- | --- |
-| 1. Scan and write a report | `cull.py` | No |
-| 2. Review in the browser | `review.py` | Moves ticked files to quarantine, with undo |
+| 1. Scan and write a report | `src/cull.py` | No |
+| 2. Review in the browser | `src/review.py` | Moves ticked files to quarantine, with undo |
 
 Nothing is ever deleted. Output goes to `photo-cull-report` and `photo-cull-quarantine` in your `Documents` folder.
 If your photos sync to Dropbox, OneDrive or similar, moving a file to quarantine removes it there too. Empty the quarantine folder yourself once you're sure.
@@ -66,7 +66,7 @@ The **Quarantine** tab shows everything removed so far, to skim and put back.
 
 Reads JPG, PNG, GIF, HEIC, MP4 and MOV. A Live Photo's picture and video are kept, removed and put back together.
 
-Scores are cached, so later scans only process new or moved files. Cutoffs are at the top of `cull.py`.
+Scores are cached, so later scans only process new or moved files. Cutoffs are at the top of `src/cull.py`.
 
 ## Optional: sort loose files into year folders
 
@@ -78,7 +78,7 @@ the current year stay where they are. There is no undo for this step.
 To only sort, without a scan:
 
 ```shell
-uv run organize.py FOLDER [--include-current-year]
+uv run src/organize.py FOLDER [--include-current-year]
 ```
 
 ## Optional: also remove them from Google Photos
@@ -86,7 +86,7 @@ uv run organize.py FOLDER [--include-current-year]
 For anyone whose Google Photos holds the same original files as the scanned folder, wherever that folder lives.
 
 ```shell
-uv run google_photos.py QUARANTINEDIR LIBRARYDIR
+uv run src/google_photos.py QUARANTINEDIR LIBRARYDIR
 ```
 
 This copies a script to the clipboard (on Linux, with `wl-copy` or `xclip`) and also saves it in QUARANTINEDIR. Open
@@ -113,7 +113,7 @@ mise run fix     # format, and fix what can be fixed automatically
 mise run test -k browser   # only some of the tests
 ```
 
-The Python files do the work; the review page is in `web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
+The Python files in `src/` do the work; the review page is in `src/web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
 JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
 Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium on Linux.
 

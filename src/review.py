@@ -1,6 +1,6 @@
 """Review cull.py's suggestions in the browser and move the ticked files to a quarantine folder.
 
-    python review.py REPORTDIR -q QUARANTINEDIR
+    python src/review.py REPORTDIR -q QUARANTINEDIR
 
 Files are only ever moved, never deleted. QUARANTINEDIR/log.json records every move, and Undo reverses them.
 Keep QUARANTINEDIR outside any synced folder (Dropbox, OneDrive...), or the files stay in the cloud.
@@ -35,7 +35,7 @@ from PIL import Image, ImageOps
 import cull
 from cull import digest, ext
 
-VERSION = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 PAGE = 40  # groups (or single files) per page
 PORT = 8765
 SKIM = 100  # files per page in the quarantine tab

@@ -53,5 +53,5 @@ def test(tmp_path):
 
 
 def test_launcher_line_endings():
-    cmd = (Path(__file__).parent / "photo-cull.cmd").read_bytes()  # cmd can lose its place in files without CRLF
+    cmd = (Path(__file__).parent.parent / "photo-cull.cmd").read_bytes()  # cmd can lose its place in files without CRLF
     assert cmd.count(b"\r\n") == cmd.count(b"\n") > 0

@@ -8,5 +8,5 @@
     "lib": ["esnext", "dom", "dom.iterable"],
     "types": []
   },
-  "files": ["web/review.js", "google_photos.js"]
+  "files": ["src/web/review.js", "src/google_photos.js"]
 }

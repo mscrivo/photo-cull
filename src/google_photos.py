@@ -1,6 +1,6 @@
 """Prepare a script that moves the Google Photos copies of quarantined files to Google's trash.
 
-    python google_photos.py QUARANTINEDIR LIBRARYDIR
+    python src/google_photos.py QUARANTINEDIR LIBRARYDIR
 
 Writes QUARANTINEDIR/google-photos.js and copies it to the clipboard, to paste into the browser console on
 photos.google.com. It holds only file fingerprints (SHA-1), and matches only byte-identical originals.

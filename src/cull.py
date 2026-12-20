@@ -1,6 +1,6 @@
 """Find duplicate, near-duplicate and poor-quality photos/videos. READ-ONLY on the scanned folders.
 
-    python cull.py DIR [DIR ...] -o OUTDIR
+    python src/cull.py DIR [DIR ...] -o OUTDIR
 
 Writes OUTDIR/report.json, thumbs/ and cache.json, for review.py to show. Never moves or deletes media.
 Needs: pillow, pillow-heif, numpy, ffmpeg/ffprobe, czkawka CLI. The launchers and installers provide them.
