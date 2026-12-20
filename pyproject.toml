@@ -18,8 +18,13 @@ package = false
 # The Microsoft Store's Python can fail with "Access is denied" when scanning in parallel, so never borrow the PC's own
 python-preference = "only-managed"
 
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
 [tool.ruff]
 line-length = 120
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

@@ -18,7 +18,7 @@ call :checkall
 if defined MISSING (echo Could not install: %MISSING%. Restart the PC and try again. & goto end)
 
 :run
-call uv run --quiet --locked app.py %*
+call uv run --quiet --locked src\app.py %*
 :end
 echo.
 pause

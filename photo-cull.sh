@@ -3,7 +3,7 @@
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 export PATH="$here/tools:$PATH"
 # --project, not cd, so that a relative FOLDER still works
-uv run --quiet --locked --project "$here" "$here/app.py" "$@"
+uv run --quiet --locked --project "$here" "$here/src/app.py" "$@"
 code=$?
 if [ -n "${PHOTO_CULL_MENU:-}" ]; then # started from the app menu, whose window closes when this ends
     echo

@@ -1,6 +1,6 @@
 """Move photos/videos sitting loose in DIR into DIR/<year>/. Shows the plan and asks before moving.
 
-    python organize.py DIR [--include-current-year]
+    python src/organize.py DIR [--include-current-year]
 
 The year comes from the date in the filename, else the photo's EXIF capture date, else the file's modified date
 (not the created date, which on synced files is when they synced). The current year is left alone unless asked. A .mov

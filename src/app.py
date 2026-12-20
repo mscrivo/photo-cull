@@ -1,6 +1,6 @@
 """Choose a folder, then scan and review it. Started by photo-cull.cmd on Windows and photo-cull.sh on Linux.
 
-uv run app.py [FOLDER] [--sort-by-year] [--port N]
+uv run src/app.py [FOLDER] [--sort-by-year] [--port N]
 """
 
 import argparse

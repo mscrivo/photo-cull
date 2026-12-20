@@ -35,7 +35,7 @@ def test(tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(SystemExit, match="No photos found"):
         to_trash(q, tmp_path / "empty")
-    js = (Path(__file__).parent / "google_photos.js").read_text("utf-8")
+    js = (Path(__file__).parent.parent / "src" / "google_photos.js").read_text("utf-8")
     assert js.count("/*HASHES*/") == 1 and js.isascii()
 
 
@@ -73,7 +73,7 @@ def test_panel(browser):
     """Click through the panel: look up, try 10, trash the rest, put everything back."""
     wanted = [f"hash{n}" for n in range(12)]
     google = FakeGoogle({h: f"key-{h}" for h in [*wanted, "stranger"]})
-    script = (Path(__file__).parent / "google_photos.js").read_text("utf-8")
+    script = (Path(__file__).parent.parent / "src" / "google_photos.js").read_text("utf-8")
     page = browser.new_page()
     page.route("**/*", google.handle)
     page.add_init_script("const later = setTimeout; window.setTimeout = (f) => later(f, 0)")  # skip the pauses
