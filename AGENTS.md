@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-The README covers setup, checks and the release steps.
+CONTRIBUTING.md covers setup, checks and the release steps. The README is for the people who use photo-cull.
 
 ## Release notes
 
