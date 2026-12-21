@@ -1,51 +1,15 @@
 # photo-cull
 
-Finds duplicate, near-duplicate and poor-quality photos and videos, then lets you review and quarantine them.
-Everything runs locally: no photos leave the computer, and nothing is deleted automatically.
+photo-cull helps you clear out a folder of photos and videos. It finds duplicates, shots that are nearly the same, and
+photos of poor quality, such as blurry ones. Then it shows them to you in your web browser, and you choose which to
+keep.
 
-## Install
-
-### Windows 10 or 11
-
-Open **PowerShell** from the Start menu, paste this line and press Enter:
-
-```powershell
-irm https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.ps1 | iex
-```
-
-This downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) and adds **photo-cull** to your
-desktop and Start menu. Run the same line again to update. To uninstall, delete the two shortcuts and
-`%LOCALAPPDATA%\Programs\photo-cull`.
-
-### Linux and macOS
-
-Paste this line into a terminal (on a Mac, the **Terminal** app) and press Enter:
-
-```shell
-curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.sh | bash
-```
-
-This downloads the latest release and the free tools it needs, after asking, and adds **photo-cull** as a command and to
-your app menu, or on a Mac to the **Applications** folder in your home folder. It needs no administrator rights. Run the
-same line again to update.
-
-- Linux: works on 64-bit PCs and ARM with glibc 2.34 or newer, such as Ubuntu 22.04, Debian 12 or Fedora 35
-- macOS: needs a Mac with Apple silicon (M1 or later) and macOS 14 or newer. When it asks whether Terminal may use your
-  folders, choose **Allow**. Photos kept in the Apple Photos app can't be scanned, only photos in ordinary folders
-
-To uninstall on Linux:
-
-```shell
-rm -r ~/.local/share/photo-cull ~/.local/share/applications/photo-cull.desktop ~/.local/bin/photo-cull
-```
-
-On macOS:
-
-```shell
-rm -r ~/.local/share/photo-cull ~/Applications/photo-cull.app ~/.local/bin/photo-cull
-```
+Everything runs on your own computer, and your photos never leave it. photo-cull also never deletes anything. When you
+remove a photo, it moves to a separate folder, called the quarantine, and you can put it back from there.
 
 ## What it looks like
+
+photo-cull shows similar shots side by side and suggests which one to keep:
 
 ![Comparing three similar shots side by side](docs/compare.jpg)
 
@@ -53,37 +17,109 @@ It won't suggest removing a blurry photo if it's the only one you have of that m
 
 ![A blurry photo next to the sharper shot that stays, and another kept because there is no better one](docs/poor.jpg)
 
-Skim what you removed and put anything back:
+You can look through everything you removed and put any of it back:
 
 ![The quarantine page](docs/quarantine.jpg)
 
-## Run
+## Install
 
-Start **photo-cull** and choose your photo folder, or on Linux and macOS run `photo-cull FOLDER`. It uses these free tools, which
-Windows installs with winget the first time you start it: [uv](https://docs.astral.sh/uv/) (which sets up Python
-privately), [FFmpeg](https://ffmpeg.org/) and [Czkawka](https://github.com/qarmin/czkawka).
+You install photo-cull by pasting one line into a window that takes typed commands.
 
-| Step | Script | Changes files? |
-| --- | --- | --- |
-| 1. Scan and write a report | `src/cull.py` | No |
-| 2. Review in the browser | `src/review.py` | Moves ticked files to quarantine, with undo |
+### Windows 10 or 11
 
-Nothing is ever deleted. Output goes to `photo-cull-report` and `photo-cull-quarantine` in your `Documents` folder.
-If your photos sync to Dropbox, OneDrive or similar, moving a file to quarantine removes it there too. Empty the quarantine folder yourself once you're sure.
+1. Open **PowerShell** from the Start menu.
+2. Paste this line and press Enter:
 
-In the review page, **Compare** shows a group full screen: arrow keys change group, 1-9 keep/remove, click to zoom all
-photos at the same spot. Removing every photo in a group asks for confirmation.
-Poor-quality photos start ticked only if a sharper shot of the same scene is staying; it is shown beside them.
-The **Quarantine** tab shows everything removed so far, to skim and put back.
+   ```powershell
+   irm https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.ps1 | iex
+   ```
 
-Reads JPG, PNG, GIF, HEIC, MP4 and MOV. A Live Photo's picture and video are kept, removed and put back together.
+3. Start **photo-cull** from your desktop or the Start menu.
+4. The first time, photo-cull lists the free tools it still needs. Press any key to install them, or close the window to
+   cancel.
 
-Scores are cached, so later scans only process new or moved files. Cutoffs are at the top of `src/cull.py`.
+### Mac
 
-### Running it again
+You need a Mac with Apple silicon (M1 or later) and macOS 14 or newer.
+
+1. Open the **Terminal** app.
+2. Paste this line and press Enter:
+
+   ```shell
+   curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.sh | bash
+   ```
+
+3. When the installer lists the free tools it needs and asks whether to install them, type `y` and press Enter.
+4. Start **photo-cull** from the **Applications** folder inside your home folder.
+5. If your Mac asks whether Terminal may use your folders, choose **Allow**.
+
+photo-cull can only scan photos in ordinary folders. It can't scan photos that you keep in the Apple Photos app.
+
+### Linux
+
+photo-cull works on 64-bit PCs and ARM with glibc 2.34 or newer, such as Ubuntu 22.04, Debian 12 or Fedora 35.
+
+1. Open a terminal.
+2. Paste this line and press Enter:
+
+   ```shell
+   curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.sh | bash
+   ```
+
+3. When the installer lists the free tools it needs and asks whether to install them, type `y` and press Enter.
+4. Start **photo-cull** from your app menu.
+
+### About the installer
+
+The line downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) of photo-cull. On a Mac or
+Linux, it needs no administrator rights. To update photo-cull later, paste the same line again.
+
+The free tools are [uv](https://docs.astral.sh/uv/), which sets up the Python language for photo-cull alone,
+[FFmpeg](https://ffmpeg.org/) and [Czkawka](https://github.com/qarmin/czkawka). On Windows, they are installed with
+winget, which is Microsoft's own installer.
+
+## Use
+
+1. Start photo-cull and choose the folder with your photos.
+2. Wait for the scan to finish. The first scan can take a while, but it changes nothing. Later scans only process new or
+   moved files.
+3. Your web browser then opens the review page. Keep the photo-cull window open until you're done.
+4. Look at each group of photos. The ones that photo-cull suggests removing are already ticked. Click a picture to switch
+   it between keep and remove.
+5. Click the button at the bottom of the page. It moves the ticked photos to the quarantine and shows the next page.
+
+On a Mac or Linux, you can also type `photo-cull FOLDER` in a terminal, with the path of your photo folder in place of
+`FOLDER`.
+
+If your photos sync to Dropbox, OneDrive or similar, a photo that you move to the quarantine is removed there too.
+
+### Compare photos up close
+
+Click **Compare** to see a group full screen. Click a photo to zoom in on the same spot in all of them. The left and right
+arrow keys go to another group, and the number keys 1 to 9 switch a photo between keep and remove.
+
+If you remove every photo in a group, photo-cull asks you to confirm first. A photo of poor quality starts ticked only if
+a sharper shot of the same scene is staying, and that sharper shot is shown beside it.
+
+### Get a photo back
+
+Click **Undo last page** to reverse the last page you finished. To put back single photos, open the **Quarantine** tab,
+which shows everything you removed so far.
+
+### Free up the space
+
+The photos you removed still take up space, because photo-cull only moves them. They are in the `photo-cull-quarantine`
+folder in your `Documents` folder. Once you're sure that you don't want them, empty that folder yourself.
+
+### What it can read
+
+photo-cull reads JPG, PNG, GIF, HEIC, MP4 and MOV files. A Live Photo is a picture with a short video, and photo-cull
+always keeps, removes and puts back the two together.
+
+### Run it again later
 
 Run photo-cull again whenever you've added photos. It remembers what you kept, even if you have since moved or renamed the
-files or emptied the quarantine, and only asks about:
+files or emptied the quarantine. It only asks you about:
 
 - Groups with a photo you haven't decided on yet. The ones you kept before are shown too, but don't start ticked
 - Similar photos you kept from different groups, because you haven't compared them with each other
@@ -91,69 +127,93 @@ files or emptied the quarantine, and only asks about:
 - Photos you have edited since, which count as new
 
 **Undo last page** also forgets what you chose on that page. To start over and be asked about everything again, close
-photo-cull and delete `photo-cull.db` in `photo-cull-report`.
+photo-cull and delete the file `photo-cull.db`. It is in the `photo-cull-report` folder in your `Documents` folder.
 
 ## Optional: sort loose files into year folders
 
-On Windows, copy the photo-cull shortcut, open the copy's **Properties** and add `--sort-by-year` to the end of
-**Target**. On Linux and macOS, run `photo-cull --sort-by-year`. Started that way, photo-cull first offers to move photos and
-videos lying loose in your folder into `2023`, `2024` and so on. It shows how many and asks before moving. Files from
-the current year stay where they are. There is no undo for this step.
+photo-cull can move the photos and videos that lie loose in your folder into folders named `2023`, `2024` and so on. It
+shows how many files it will move and asks before it moves them, but you can't undo the move afterwards. Files from the
+current year stay where they are.
 
-To only sort, without a scan:
+On Windows:
+
+1. Make a copy of the photo-cull shortcut.
+2. Right-click the copy and open **Properties**.
+3. Add a space and `--sort-by-year` to the end of **Target**.
+4. Start photo-cull from this copy whenever you want to sort first.
+
+On a Mac or Linux, open a terminal and run this line:
 
 ```shell
-uv run src/organize.py FOLDER [--include-current-year]
+photo-cull --sort-by-year
 ```
+
+If the terminal can't find `photo-cull`, use `~/.local/bin/photo-cull` instead.
+
+photo-cull scans the folder as usual after it sorts the files.
 
 ## Optional: also remove them from Google Photos
 
-For anyone whose Google Photos holds the same original files as the scanned folder, wherever that folder lives.
+This part is for people whose Google Photos holds the same original files as the folder they scanned. It is more technical
+than the rest, because you paste a script (a small program) into your browser. Read these points first:
 
-```shell
-uv run src/google_photos.py QUARANTINEDIR LIBRARYDIR
-```
-
-This copies a script to the clipboard (on Linux, with `wl-copy` or `xclip`) and also saves it in QUARANTINEDIR. Open
-photos.google.com, press F12 (on a Mac, Option+Command+J in Chrome), paste it into the Console and use the panel:
-**Check** only looks, **Trash 10** is a trial run, **Trash all** does the rest and **Put back** restores them.
-
-- Matches byte-identical files only. Copies that Google or another service changed are reported as not found.
-- Files whose identical copy is still in the library are left out, because Google stores identical files once.
 - Deleting on the web can also delete the copy on phones that back up to the account.
 - Google has no official way to do this. The script uses undocumented web requests, worked out by
   [Google Photos Toolkit](https://github.com/xob0t/Google-Photos-Toolkit) (MIT), and may stop working at any time.
+- The script only finds files that are exactly the same. Copies that Google or another service changed are reported as not
+  found.
+- If your folder still has an identical copy of a removed file, the script leaves that file out. Google stores identical
+  files once, so removing it there also removes the copy you kept.
 
-## Develop
+Do this before you empty the quarantine, because the script only covers files that are still in it.
 
-Install [mise](https://mise.jdx.dev). On Linux and macOS, also run `./install.sh` once: the tests use the Czkawka and FFmpeg it
-installs. Then, in this folder:
+1. Open PowerShell on Windows, or a terminal on a Mac or Linux.
+2. Paste the lines for your computer, but replace `FOLDER` with the path of your photo folder. Then press Enter.
+
+   On Windows:
+
+   ```powershell
+   cd "$env:LOCALAPPDATA\Programs\photo-cull"
+   uv run src/google_photos.py "$HOME\Documents\photo-cull-quarantine" "FOLDER"
+   ```
+
+   On a Mac or Linux:
+
+   ```shell
+   cd ~/.local/share/photo-cull
+   PATH="$PWD/tools:$PATH" uv run src/google_photos.py ~/Documents/photo-cull-quarantine "FOLDER"
+   ```
+
+   This copies the script, so that you can paste it. On Linux, copying needs `wl-copy` or `xclip`. The script is also saved
+   as `google-photos.js` in the quarantine folder.
+3. Open photos.google.com in your browser and press F12. On a Mac, press Option+Command+J in Chrome.
+4. Paste the script into the **Console** and press Enter, and a small panel appears.
+5. Click **Check**, which only looks and changes nothing.
+6. Click **Trash 10** for a trial run with 10 files.
+7. If the result is right, click **Trash all** to do the rest.
+
+**Put back** restores the files that the panel moved to the trash.
+
+## Uninstall
+
+On Windows, delete the two photo-cull shortcuts, on your desktop and in the Start menu. Then paste
+`%LOCALAPPDATA%\Programs` into the address bar of File Explorer, press Enter and delete the `photo-cull` folder.
+
+On a Mac, paste this line into the Terminal app and press Enter:
 
 ```shell
-mise trust
-mise install     # the exact tool versions, only for this folder
-mise run lint    # the quick checks: Ruff, ty, ShellCheck, Biome, TypeScript, markdownlint and the lock file
-mise run check   # everything CI runs: the quick checks and the tests
-mise run fix     # format, and fix what can be fixed automatically
-mise run test -k browser   # only some of the tests
+rm -r ~/.local/share/photo-cull ~/Applications/photo-cull.app ~/.local/bin/photo-cull
 ```
 
-The Python files in `src/` do the work; the review page is in `src/web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
-JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
-Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium elsewhere.
-
-[ty](https://docs.astral.sh/ty/) checks the types in the Python files, so functions in `src/` need type annotations.
-
-Running any of the checks once also switches on a pre-commit hook, which runs `mise run lint` before each commit.
-
-## Releasing
-
-Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the checks to pass. Write notes for users,
-like those of [earlier releases](https://github.com/mscrivo/photo-cull/releases), in a file outside this folder, then:
+On Linux, paste this line into a terminal and press Enter:
 
 ```shell
-gh release create v0.7.1 --title "photo-cull 0.7.1" --notes-file NOTES.md
+rm -r ~/.local/share/photo-cull ~/.local/share/applications/photo-cull.desktop ~/.local/bin/photo-cull
 ```
+
+## Contribute
+
+To work on the code, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
