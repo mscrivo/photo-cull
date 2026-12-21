@@ -29,6 +29,7 @@ from collections.abc import Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import combinations
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 from urllib.parse import parse_qs
@@ -39,7 +40,7 @@ from PIL import Image, ImageOps
 
 import cull
 from cull import AnyPath, FileInfo, digest, ext
-from database import Database
+from database import Database, Kept
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 PAGE = 40  # groups (or single files) per page
@@ -254,8 +255,9 @@ class Review:
         kept = self.database.kept()
         return {kind: self.pending(kind, kept) for kind in TITLES}
 
-    def pending(self, kind: str, kept: dict[str, dict[str, int]] | None = None) -> list[Waiting]:
-        """Groups with something to decide: a file the user has not kept before, or more copies of it than they kept."""
+    def pending(self, kind: str, kept: Kept | None = None) -> list[Waiting]:
+        """Groups with something to decide: a file the user has not kept before, more copies of it than they kept, or
+        files they kept in different groups and so never compared."""
         known = (self.database.kept() if kept is None else kept).get(kind, {})
         out: list[Waiting] = []
         for i in self.items:
@@ -264,8 +266,10 @@ class Review:
                 if len(alive) >= (1 if kind == "poor" else 2):
                     prints = {p: self.fingerprint(p) for p in alive}
                     copies = Counter(prints.values())
-                    before = [p for p in alive if (print_ := prints[p]) and copies[print_] <= known.get(print_, 0)]
-                    if len(before) < len(alive):
+                    kept_in = {print_: known.get(print_ or "", {}) for print_ in copies}
+                    before = [p for p in alive if copies[prints[p]] <= max(kept_in[prints[p]].values(), default=0)]
+                    apart = any(a.keys().isdisjoint(b) for a, b in combinations(kept_in.values(), 2))
+                    if apart or len(before) < len(alive):
                         out.append({**i, "paths": alive, "kept_before": before})
         return out
 

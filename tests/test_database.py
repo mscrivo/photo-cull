@@ -24,7 +24,7 @@ def test_schema_version(tmp_path):
     database.add_choices(
         [("1", "exact", "g", p, "same", True) for p in "ab"] + [("1", "similar", "h", "a", "same", True)]
     )
-    assert database.kept() == {"exact": {"same": 2}, "similar": {"same": 1}}
+    assert database.kept() == {"exact": {"same": {("1", "g"): 2}}, "similar": {"same": {("1", "h"): 1}}}
     with closing(sqlite3.connect(database.file)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (VERSION,)
         db.execute(f"PRAGMA user_version = {VERSION + 1}")
@@ -95,6 +95,40 @@ def test_rescans(tmp_path):
 
     (t / "rep" / "photo-cull.db").unlink()  # how to start over
     assert [len(w) for w in waiting(scan())] == [1, 1, 1]
+
+
+def test_kept_apart(tmp_path):
+    """Photos kept from different groups were never compared, such as when their folders were scanned one by one."""
+    t = tmp_path.resolve()
+    P = {n: t / "in" / f"{n}.jpg" for n in "abcde"}
+    P["a"].parent.mkdir()
+    for n, p in P.items():
+        p.write_bytes(n.encode())
+
+    def scan(*groups):
+        """Each group is the names of similar photos, the suggested keeper first."""
+        save_report(
+            t / "rep",
+            {p: {"w": 1, "h": 1} for p in P.values() if p.exists()},
+            [
+                {"kind": "similar", "keep": str(P[g[0]]), "rejects": [{"path": str(P[n]), "why": "w"} for n in g[1:]]}
+                for g in groups
+            ],
+        )
+        return Review(t / "rep", t / "q")
+
+    def answer(r, *remove):
+        r.move([i["key"] for i in r.pending("similar")], [str(P[n]) for n in remove])
+
+    answer(scan("ab"), "b")
+    answer(scan("cde"), "e")
+    assert not scan("cd").pending("similar"), "kept together, so already compared"
+    r = scan("acd")
+    assert names(r.pending("similar")) == [["a.jpg", "c.jpg", "d.jpg"]]
+    (group,) = r.review_page("similar", r.pending("similar"))["groups"]
+    assert not any(f["ticked"] for f in group["figures"]), "all of them were kept before"
+    answer(r)
+    assert not scan("acd").pending("similar") and not scan("ad").pending("similar")
 
 
 def test_log_from_0_6_0(tmp_path):

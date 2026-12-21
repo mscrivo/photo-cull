@@ -86,6 +86,7 @@ Run photo-cull again whenever you've added photos. It remembers what you kept, e
 files or emptied the quarantine, and only asks about:
 
 - Groups with a photo you haven't decided on yet. The ones you kept before are shown too, but don't start ticked
+- Similar photos you kept from different groups, because you haven't compared them with each other
 - New copies of a file, if there are now more than you chose to keep
 - Photos you have edited since, which count as new
 
