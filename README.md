@@ -1,29 +1,28 @@
 # photo-cull
 
-photo-cull helps you clear out a folder of photos and videos. It finds duplicates, shots that are nearly the same, and
-photos of poor quality, such as blurry ones. Then it shows them to you in your web browser, and you choose which to
-keep.
+Took nine shots of the same sunset? photo-cull rounds up the duplicates, the almost-duplicates and the blurry mess in your
+photo folder, videos included. Then it lines them up in your web browser, and you pick the winners.
 
-Everything runs on your own computer, and your photos never leave it. photo-cull also never deletes anything. When you
-remove a photo, it moves to a separate folder, called the quarantine, and you can put it back from there.
+Your photos never leave your computer, and photo-cull never deletes anything. The rejects go to quarantine, and you can
+bring any of them back.
 
 ## What it looks like
 
-photo-cull shows similar shots side by side and suggests which one to keep:
+Similar shots go head to head, and photo-cull suggests a winner:
 
 ![Comparing three similar shots side by side](docs/compare.jpg)
 
-It won't suggest removing a blurry photo if it's the only one you have of that moment:
+A blurry photo is safe if it's the only one you have of that moment, because photo-cull won't suggest removing it:
 
 ![A blurry photo next to the sharper shot that stays, and another kept because there is no better one](docs/poor.jpg)
 
-You can look through everything you removed and put any of it back:
+Changed your mind? Everything you removed is here, ready to go back:
 
 ![The quarantine page](docs/quarantine.jpg)
 
 ## Install
 
-You install photo-cull by pasting one line into a window that takes typed commands.
+It takes one line, and you only have to paste it.
 
 ### Windows 10 or 11
 
@@ -74,49 +73,49 @@ photo-cull works on 64-bit PCs and ARM with glibc 2.34 or newer, such as Ubuntu 
 The line downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) of photo-cull. On a Mac or
 Linux, it needs no administrator rights. To update photo-cull later, paste the same line again.
 
-The free tools are [uv](https://docs.astral.sh/uv/), which sets up the Python language for photo-cull alone,
-[FFmpeg](https://ffmpeg.org/) and [Czkawka](https://github.com/qarmin/czkawka). On Windows, they are installed with
-winget, which is Microsoft's own installer.
+The free tools are [uv](https://docs.astral.sh/uv/), which sets up a private copy of Python, [FFmpeg](https://ffmpeg.org/) and
+[Czkawka](https://github.com/qarmin/czkawka). On Windows, they are installed with winget.
 
 ## Use
 
 1. Start photo-cull and choose the folder with your photos.
-2. Wait for the scan to finish. The first scan can take a while, but it changes nothing. Later scans only process new or
-   moved files.
+2. Let it scan. The first scan can take a while, so go make a coffee. It changes nothing, and later scans only process new
+   or moved files.
 3. Your web browser then opens the review page. Keep the photo-cull window open until you're done.
 4. Look at each group of photos. The ones that photo-cull suggests removing are already ticked. Click a picture to switch
    it between keep and remove.
-5. Click the button at the bottom of the page. It moves the ticked photos to the quarantine and shows the next page.
+5. Click the button at the bottom of the page to send the ticked photos to quarantine and see the next page.
 
 On a Mac or Linux, you can also type `photo-cull FOLDER` in a terminal, with the path of your photo folder in place of
 `FOLDER`.
 
-If your photos sync to Dropbox, OneDrive or similar, a photo that you move to the quarantine is removed there too.
+If your photos sync to Dropbox, OneDrive or similar, a photo that you move to quarantine disappears from there too.
 
-### Compare photos up close
+### Spot the difference
 
-Click **Compare** to see a group full screen. Click a photo to zoom in on the same spot in all of them. The left and right
-arrow keys go to another group, and the number keys 1 to 9 switch a photo between keep and remove.
+Click **Compare** to see a group full screen. Click a photo to zoom in on the same spot in all of them, which is
+handy for finding the one where nobody blinked. The left and right arrow keys go to another group, and the number keys
+1 to 9 switch a photo between keep and remove.
 
 If you remove every photo in a group, photo-cull asks you to confirm first. A photo of poor quality starts ticked only if
 a sharper shot of the same scene is staying, and that sharper shot is shown beside it.
 
-### Get a photo back
+### Rescue a photo
 
 Click **Undo last page** to reverse the last page you finished. To put back single photos, open the **Quarantine** tab,
 which shows everything you removed so far.
 
 ### Free up the space
 
-The photos you removed still take up space, because photo-cull only moves them. They are in the `photo-cull-quarantine`
-folder in your `Documents` folder. Once you're sure that you don't want them, empty that folder yourself.
+Photos in quarantine still take up space. Once you're sure that you won't miss them, empty the `photo-cull-quarantine`
+folder in your `Documents` folder. photo-cull leaves that part to you.
 
 ### What it can read
 
-photo-cull reads JPG, PNG, GIF, HEIC, MP4 and MOV files. A Live Photo is a picture with a short video, and photo-cull
-always keeps, removes and puts back the two together.
+photo-cull reads JPG, PNG, GIF, HEIC, MP4 and MOV files. The picture and video of a Live Photo stick together, whether
+you keep them, remove them or put them back.
 
-### Run it again later
+### Come back for more
 
 Run photo-cull again whenever you've added photos. It remembers what you kept, even if you have since moved or renamed the
 files or emptied the quarantine. It only asks you about:
@@ -155,7 +154,7 @@ photo-cull scans the folder as usual after it sorts the files.
 ## Optional: also remove them from Google Photos
 
 This part is for people whose Google Photos holds the same original files as the folder they scanned. It is more technical
-than the rest, because you paste a script (a small program) into your browser. Read these points first:
+than the rest, because you paste a script into your browser. Read these points first:
 
 - Deleting on the web can also delete the copy on phones that back up to the account.
 - Google has no official way to do this. The script uses undocumented web requests, worked out by
@@ -184,7 +183,7 @@ Do this before you empty the quarantine, because the script only covers files th
    PATH="$PWD/tools:$PATH" uv run src/google_photos.py ~/Documents/photo-cull-quarantine "FOLDER"
    ```
 
-   This copies the script, so that you can paste it. On Linux, copying needs `wl-copy` or `xclip`. The script is also saved
+   This copies the script to your clipboard. On Linux, copying needs `wl-copy` or `xclip`. The script is also saved
    as `google-photos.js` in the quarantine folder.
 3. Open photos.google.com in your browser and press F12. On a Mac, press Option+Command+J in Chrome.
 4. Paste the script into the **Console** and press Enter, and a small panel appears.
