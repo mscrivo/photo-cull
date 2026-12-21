@@ -86,6 +86,7 @@ Run photo-cull again whenever you've added photos. It remembers what you kept, e
 files or emptied the quarantine, and only asks about:
 
 - Groups with a photo you haven't decided on yet. The ones you kept before are shown too, but don't start ticked
+- Similar photos you kept from different groups, because you haven't compared them with each other
 - New copies of a file, if there are now more than you chose to keep
 - Photos you have edited since, which count as new
 
@@ -151,7 +152,7 @@ Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the 
 like those of [earlier releases](https://github.com/mscrivo/photo-cull/releases), in a file outside this folder, then:
 
 ```shell
-gh release create v0.7.0 --title "photo-cull 0.7.0" --notes-file NOTES.md
+gh release create v0.7.1 --title "photo-cull 0.7.1" --notes-file NOTES.md
 ```
 
 ## Licence

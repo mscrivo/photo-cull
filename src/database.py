@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS choices (
 CREATE INDEX IF NOT EXISTS choices_kept ON choices (batch, item, fingerprint, kind) WHERE kept;  -- for kept()
 """
 
+# {kind: {fingerprint: {(batch, item) it was kept in: how many copies of it}}}
+Kept = dict[str, dict[str, dict[tuple[str, str], int]]]
+
 
 class Database:
     def __init__(self, folder: Path) -> None:
@@ -57,15 +60,12 @@ class Database:
         with self.connect() as db:
             db.execute("DELETE FROM choices WHERE batch = ?", (batch,))
 
-    def kept(self) -> dict[str, dict[str, int]]:
-        """-> {kind: {fingerprint: how many copies were kept together}}"""
-        out: dict[str, dict[str, int]] = {}
+    def kept(self) -> Kept:
+        out: Kept = {}
         with self.connect() as db:
-            for kind, fingerprint, copies in db.execute(
-                "SELECT kind, fingerprint, MAX(copies) FROM"
-                " (SELECT kind, fingerprint, COUNT(*) AS copies FROM choices"
-                " WHERE kept GROUP BY batch, item, fingerprint)"
-                " GROUP BY kind, fingerprint"
+            for kind, fingerprint, batch, item, copies in db.execute(
+                "SELECT kind, fingerprint, batch, item, COUNT(*) FROM choices"
+                " WHERE kept GROUP BY batch, item, fingerprint"
             ):
-                out.setdefault(kind, {})[fingerprint] = copies
+                out.setdefault(kind, {}).setdefault(fingerprint, {})[batch, item] = copies
         return out
