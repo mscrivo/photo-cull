@@ -58,9 +58,14 @@ def test(tmp_path):
     video(d / "black.mp4", "color=black:s=640x480", 5)
     video(d / "frozen.mp4", "smptebars=s=640x480", 5)
     (d / "broken.mp4").write_bytes(b"not a video")
+    library = d / "Photos Library.photoslibrary" / "originals"
+    library.mkdir(parents=True)
+    shutil.copy2(d / "a.jpg", library / "a.jpg")  # Apple Photos looks after its own files
+    (d / "._a.jpg").write_bytes(b"Mac OS X")  # what a Mac leaves beside a.jpg on some drives
     before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}
 
     r, name = scan(d, out)
+    assert not {"._a.jpg", "Photos Library.photoslibrary/originals/a.jpg"} & {name(p) for p in r["files"]}
     poor = {name(p): w for p, w in r["poor"].items()}
     exact, similar = grouped(r, "exact", name), grouped(r, "similar", name)
     assert exact == [("album/a.jpg", ["a.jpg"])], exact

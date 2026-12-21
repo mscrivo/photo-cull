@@ -33,6 +33,9 @@ def test(tmp_path):
         assert "not a folder" in exits(home / "nope", "--port", 1)
         assert "own folders in" in exits(home, "--port", 1) and "own folders in" in exits(docs, "--port", 1)
         assert "own folders." in exits(q, "--port", 1)
+        library = photos / "Photos Library.photoslibrary" / "originals"
+        library.mkdir(parents=True)
+        assert "Apple Photos" in exits(library, "--port", 1) and "Apple Photos" in exits(library.parent, "--port", 1)
         busy.bind(("127.0.0.1", 0))
         busy.listen()
         assert "already open" in exits(photos, "--port", busy.getsockname()[1]) and not ran

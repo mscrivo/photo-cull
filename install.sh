@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates photo-cull for the current user. No administrator rights needed. Paste into a terminal:
+# Installs or updates photo-cull on Linux or macOS for the current user. No administrator rights needed. Paste into a terminal:
 #   curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.sh | bash
 # To skip the question: ... | bash -s -- --yes
 # To install from a .tar.gz you already have: ./install.sh --from photo-cull.tar.gz
@@ -15,7 +15,7 @@ die() {
 
 download() { # URL FILE [SHA256]
     curl -fL --retry 3 --progress-bar -o "$2" "$1" || die "could not download $1"
-    [ -z "${3:-}" ] || echo "$3  $2" | sha256sum -c --status || die "$1 is not the file that was expected. Nothing was installed from it."
+    [ -z "${3:-}" ] || echo "$3  $2" | "${sha256[@]}" -c --status || die "$1 is not the file that was expected. Nothing was installed from it."
 }
 
 # Everything is in functions and the last line starts it, so a download that breaks off halfway runs nothing
@@ -30,10 +30,26 @@ main() {
         shift
     done
 
-    [ "$(uname -s)" = Linux ] || die 'this installer is for Linux. The README has the one for Windows.'
+    sha256=(sha256sum) # not local: download uses it
+    local mac='' needs='curl tar gzip xz sha256sum' oldest='glibc 2.34' menu='your app menu'
+    case $(uname -s) in
+        Linux) ;;
+        Darwin)
+            mac=1 oldest='macOS 14' menu='the Applications folder in your home folder'
+            sha256=(shasum -a 256) needs='curl tar shasum' # its tar reads .xz by itself
+            ;;
+        *) die 'this installer is for Linux and macOS. The README has the one for Windows.' ;;
+    esac
     # The version and SHA-256 of each tool. Renovate updates them, and finds them by this layout (see renovate.json).
     local czkawka ffmpeg czkawka_file ffmpeg_file
-    case $(uname -m) in
+    case ${mac:+mac-}$(uname -m) in
+        mac-arm64)
+            czkawka='12.0.2 3362df5776b209b6365482768bc960e5a853f1b554787954c4a4c64e90bc2c75'
+            ffmpeg='v8.1.3-2 d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f'
+            czkawka_file=mac_czkawka_cli_arm64
+            ffmpeg_file=portable_macarm64-gpl.tar.xz
+            ;;
+        mac-*) die 'this needs a Mac with Apple silicon (M1 or later). There is no ready-made Czkawka for Intel Macs.' ;;
         x86_64)
             czkawka='12.0.2 61e7e8ac3f42338957ddc0739df653b9df6ff2958cab3b4cce14663b39c40843'
             ffmpeg='v8.1.3-2 1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6'
@@ -50,7 +66,7 @@ main() {
     esac
     local czkawka_version=${czkawka% *} czkawka_sha=${czkawka#* } ffmpeg_version=${ffmpeg% *} ffmpeg_sha=${ffmpeg#* }
     local need
-    for need in curl tar gzip xz sha256sum; do
+    for need in $needs; do
         command -v "$need" >/dev/null || die "this needs $need. Install it with your package manager, then try again."
     done
 
@@ -94,8 +110,9 @@ main() {
     mkdir "$tmp/files" "$tmp/tools"
     tar -xzf "$from" -C "$tmp/files"
     local new
-    new=$(find "$tmp/files" -name photo-cull.sh -printf '%h\n' -quit)
-    [ -n "$new" ] || die 'the download does not contain photo-cull for Linux.'
+    new=$(find "$tmp/files" -name photo-cull.sh)
+    [ -n "$new" ] || die 'the download does not contain photo-cull.'
+    new=$(dirname "$new")
 
     # each tool has to run here before it replaces anything
     if [ -n "$get_uv" ]; then
@@ -108,7 +125,7 @@ main() {
         echo 'Downloading Czkawka'
         download "https://github.com/qarmin/czkawka/releases/download/$czkawka_version/$czkawka_file" "$tmp/tools/czkawka_cli" "$czkawka_sha"
         chmod +x "$tmp/tools/czkawka_cli"
-        "$tmp/tools/czkawka_cli" --version >/dev/null || die 'Czkawka does not run on this system. It needs glibc 2.34 or newer.'
+        "$tmp/tools/czkawka_cli" --version >/dev/null || die "Czkawka does not run on this system. It needs $oldest or newer."
         echo "$czkawka_sha" >"$tmp/tools/czkawka.sha256"
     fi
     if [ -n "$get_ffmpeg" ]; then
@@ -117,7 +134,7 @@ main() {
             "$tmp/ffmpeg.tar.xz" "$ffmpeg_sha"
         mkdir "$tmp/ffmpeg"
         tar -xJf "$tmp/ffmpeg.tar.xz" -C "$tmp/ffmpeg"
-        find "$tmp/ffmpeg" -type f \( -name ffmpeg -o -name ffprobe \) -exec mv -t "$tmp/tools" {} +
+        find "$tmp/ffmpeg" -type f \( -name ffmpeg -o -name ffprobe \) -exec mv {} "$tmp/tools/" \;
         for need in ffmpeg ffprobe; do
             "$tmp/tools/$need" -version >/dev/null || die 'FFmpeg does not run on this system.'
         done
@@ -125,7 +142,7 @@ main() {
     fi
 
     mkdir -p "$tools"
-    find "$tmp/tools" -mindepth 1 -maxdepth 1 -exec mv -f -t "$tools" {} +
+    find "$tmp/tools" -mindepth 1 -maxdepth 1 -exec mv -f {} "$tools/" \;
     # clear out the old version, but keep the Python environment so an update is quick
     find "$app" -mindepth 1 -maxdepth 1 ! -name .venv ! -name tools -exec rm -rf {} +
     cp -R "$new/." "$app/"
@@ -135,9 +152,24 @@ main() {
     echo 'Setting up Python'
     local version
     version=$("$command" --version) || die 'photo-cull was installed, but does not start. See above.'
-    # many desktops can't show a Windows icon
+    # Macs and many Linux desktops can't show a Windows icon
+    local icon=$app/photo-cull.png
+    [ -z "$mac" ] || icon=$app/photo-cull.icns
     PATH="$tools:$PATH" uv run --quiet --locked --project "$app" python -c \
-        'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2])' "$app/photo-cull.ico" "$app/photo-cull.png"
+        'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2])' "$app/photo-cull.ico" "$icon"
+    if [ -n "$mac" ]; then mac_app; else linux_menu; fi
+
+    echo
+    echo "photo-cull $version is installed. Start it from $menu, or with: photo-cull"
+    case :$PATH: in
+        *:"$bin":*) ;;
+        *) echo "That command needs $bin in your PATH. Until then, use: $command" ;;
+    esac
+}
+
+# These two use the variables of main
+
+linux_menu() {
     mkdir -p "$data/applications"
     cat >"$data/applications/photo-cull.desktop" <<EOF
 [Desktop Entry]
@@ -145,17 +177,35 @@ Type=Application
 Name=photo-cull
 Comment=Find, review and quarantine duplicate and poor-quality photos and videos
 Exec=env PHOTO_CULL_MENU=1 "$app/photo-cull.sh"
-Icon=$app/photo-cull.png
+Icon=$icon
 Terminal=true
 Categories=Graphics;Photography;
 EOF
+}
 
-    echo
-    echo "photo-cull $version is installed. Start it from your app menu, or with: photo-cull"
-    case :$PATH: in
-        *:"$bin":*) ;;
-        *) echo "That command needs $bin in your PATH. Until then, use: $command" ;;
-    esac
+# A small app that opens photo-cull in a Terminal window, which shows its progress
+mac_app() {
+    local contents=$HOME/Applications/photo-cull.app/Contents
+    mkdir -p "$contents/MacOS" "$contents/Resources"
+    cp "$app/photo-cull.sh" "$app/photo-cull.command" # Terminal runs files with this extension
+    cp "$icon" "$contents/Resources/photo-cull.icns"
+    printf '#!/bin/sh\nexec open -a Terminal "%s"\n' "$app/photo-cull.command" >"$contents/MacOS/photo-cull"
+    chmod +x "$contents/MacOS/photo-cull"
+    # without the last key, a Mac takes a script for an Intel app and offers to install Rosetta
+    cat >"$contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>photo-cull</string>
+    <key>CFBundleIdentifier</key><string>io.github.mscrivo.photo-cull</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>photo-cull</string>
+    <key>CFBundleIconFile</key><string>photo-cull</string>
+    <key>LSArchitecturePriority</key><array><string>arm64</string></array>
+</dict>
+</plist>
+EOF
 }
 
 main "$@"

@@ -44,7 +44,8 @@ def to_trash(quarantine, library):
 
 def copy(text):
     """Put text on the clipboard. -> whether that worked"""
-    tools = [["clip"]] if sys.platform == "win32" else [["wl-copy"], ["xclip", "-selection", "clipboard"]]
+    own = {"win32": [["clip"]], "darwin": [["pbcopy"]]}
+    tools = own.get(sys.platform, [["wl-copy"], ["xclip", "-selection", "clipboard"]])
     return any(
         shutil.which(cmd[0])
         and subprocess.run(cmd, input=text.encode("ascii"), stderr=subprocess.DEVNULL).returncode == 0

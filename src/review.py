@@ -86,7 +86,8 @@ def open_file(path):
     if sys.platform == "win32":
         os.startfile(path)
     else:
-        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.Popen([opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class NothingLeft(ValueError):
@@ -464,7 +465,7 @@ def serve(review, port):
 
     class Server(ThreadingHTTPServer):
         # On Windows this would let a second copy share the port, and the two would overwrite each other's log.
-        # On Linux it doesn't, and without it the port stays blocked for a minute after a review is closed.
+        # Elsewhere it doesn't, and without it the port stays blocked for a minute after a review is closed.
         allow_reuse_address = sys.platform != "win32"
 
     return Server(("127.0.0.1", port), Handler)

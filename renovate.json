@@ -4,7 +4,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "uv in the Linux installer",
+      "description": "uv in install.sh",
       "managerFilePatterns": ["/^install\\.sh$/"],
       "matchStrings": ["uv_version=(?<currentValue>\\S+)"],
       "depNameTemplate": "astral-sh/uv",
@@ -12,7 +12,7 @@
     },
     {
       "customType": "regex",
-      "description": "Czkawka in the Linux installer, with the checksum for each processor",
+      "description": "Czkawka in install.sh, with the checksum for each processor",
       "managerFilePatterns": ["/^install\\.sh$/"],
       "matchStrings": ["czkawka='(?<currentValue>\\S+) (?<currentDigest>[a-f0-9]{64})'"],
       "depNameTemplate": "qarmin/czkawka",
@@ -20,7 +20,7 @@
     },
     {
       "customType": "regex",
-      "description": "FFmpeg in the Linux installer, with the checksum for each processor",
+      "description": "FFmpeg in install.sh, with the checksum for each processor",
       "managerFilePatterns": ["/^install\\.sh$/"],
       "matchStrings": ["ffmpeg='(?<currentValue>\\S+) (?<currentDigest>[a-f0-9]{64})'"],
       "depNameTemplate": "jellyfin/jellyfin-ffmpeg",
@@ -30,12 +30,12 @@
   ],
   "packageRules": [
     {
-      "description": "Keep mise.toml and the Linux installer on the same version",
+      "description": "Keep mise.toml and install.sh on the same version",
       "matchPackageNames": ["qarmin/czkawka"],
       "groupName": "Czkawka"
     },
     {
-      "description": "Keep mise.toml and the Linux installer on the same version",
+      "description": "Keep mise.toml and install.sh on the same version",
       "matchPackageNames": ["astral-sh/uv"],
       "groupName": "uv"
     }

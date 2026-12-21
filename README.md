@@ -17,20 +17,32 @@ This downloads the [latest release](https://github.com/mscrivo/photo-cull/releas
 desktop and Start menu. Run the same line again to update. To uninstall, delete the two shortcuts and
 `%LOCALAPPDATA%\Programs\photo-cull`.
 
-### Linux
+### Linux and macOS
 
-Paste this line into a terminal and press Enter:
+Paste this line into a terminal (on a Mac, the **Terminal** app) and press Enter:
 
 ```shell
 curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/main/install.sh | bash
 ```
 
-This downloads the latest release and the free tools it needs, after asking, and adds **photo-cull** to your app menu and
-as a command. It needs no administrator rights, and works on 64-bit PCs and ARM with glibc 2.34 or newer, such as
-Ubuntu 22.04, Debian 12 or Fedora 35. Run the same line again to update. To uninstall:
+This downloads the latest release and the free tools it needs, after asking, and adds **photo-cull** as a command and to
+your app menu, or on a Mac to the **Applications** folder in your home folder. It needs no administrator rights. Run the
+same line again to update.
+
+- Linux: works on 64-bit PCs and ARM with glibc 2.34 or newer, such as Ubuntu 22.04, Debian 12 or Fedora 35
+- macOS: needs a Mac with Apple silicon (M1 or later) and macOS 14 or newer. When it asks whether Terminal may use your
+  folders, choose **Allow**. Photos kept in the Apple Photos app can't be scanned, only photos in ordinary folders
+
+To uninstall on Linux:
 
 ```shell
 rm -r ~/.local/share/photo-cull ~/.local/share/applications/photo-cull.desktop ~/.local/bin/photo-cull
+```
+
+On macOS:
+
+```shell
+rm -r ~/.local/share/photo-cull ~/Applications/photo-cull.app ~/.local/bin/photo-cull
 ```
 
 ## What it looks like
@@ -47,7 +59,7 @@ Skim what you removed and put anything back:
 
 ## Run
 
-Start **photo-cull** and choose your photo folder, or on Linux run `photo-cull FOLDER`. It uses these free tools, which
+Start **photo-cull** and choose your photo folder, or on Linux and macOS run `photo-cull FOLDER`. It uses these free tools, which
 Windows installs with winget the first time you start it: [uv](https://docs.astral.sh/uv/) (which sets up Python
 privately), [FFmpeg](https://ffmpeg.org/) and [Czkawka](https://github.com/qarmin/czkawka).
 
@@ -71,7 +83,7 @@ Scores are cached, so later scans only process new or moved files. Cutoffs are a
 ## Optional: sort loose files into year folders
 
 On Windows, copy the photo-cull shortcut, open the copy's **Properties** and add `--sort-by-year` to the end of
-**Target**. On Linux, run `photo-cull --sort-by-year`. Started that way, photo-cull first offers to move photos and
+**Target**. On Linux and macOS, run `photo-cull --sort-by-year`. Started that way, photo-cull first offers to move photos and
 videos lying loose in your folder into `2023`, `2024` and so on. It shows how many and asks before moving. Files from
 the current year stay where they are. There is no undo for this step.
 
@@ -90,7 +102,7 @@ uv run src/google_photos.py QUARANTINEDIR LIBRARYDIR
 ```
 
 This copies a script to the clipboard (on Linux, with `wl-copy` or `xclip`) and also saves it in QUARANTINEDIR. Open
-photos.google.com, press F12, paste it into the Console and use the panel:
+photos.google.com, press F12 (on a Mac, Option+Command+J in Chrome), paste it into the Console and use the panel:
 **Check** only looks, **Trash 10** is a trial run, **Trash all** does the rest and **Put back** restores them.
 
 - Matches byte-identical files only. Copies that Google or another service changed are reported as not found.
@@ -101,7 +113,7 @@ photos.google.com, press F12, paste it into the Console and use the panel:
 
 ## Develop
 
-Install [mise](https://mise.jdx.dev). On Linux, also run `./install.sh` once: the tests use the Czkawka and FFmpeg it
+Install [mise](https://mise.jdx.dev). On Linux and macOS, also run `./install.sh` once: the tests use the Czkawka and FFmpeg it
 installs. Then, in this folder:
 
 ```shell
@@ -115,7 +127,7 @@ mise run test -k browser   # only some of the tests
 
 The Python files in `src/` do the work; the review page is in `src/web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
 JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
-Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium on Linux.
+Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium elsewhere.
 
 Running any of the checks once also switches on a pre-commit hook, which runs `mise run lint` before each commit.
 

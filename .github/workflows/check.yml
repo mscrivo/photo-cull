@@ -10,16 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows, ubuntu]
+        os: [windows, ubuntu, macos]
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install photo-cull the way a user would, from this commit, then update it
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           git archive --format=tar.gz --prefix=photo-cull/ -o "$RUNNER_TEMP/photo-cull.tar.gz" HEAD
-          for _ in install update; do bash -s -- --yes --from "$RUNNER_TEMP/photo-cull.tar.gz" < install.sh; done
+          for _ in install update; do /bin/bash -s -- --yes --from "$RUNNER_TEMP/photo-cull.tar.gz" < install.sh; done
           ~/.local/bin/photo-cull --version
       - uses: jdx/mise-action@v5 # installs the tools in mise.toml
       # the Linux machines have no screen, which the folder picker needs

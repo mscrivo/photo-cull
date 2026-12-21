@@ -1,5 +1,5 @@
 # Everything needed to work on photo-cull: `mise install`, then `mise run check`. CI runs exactly the same.
-# On Linux, Czkawka and FFmpeg come from install.sh instead, so the tests use exactly what it installs: run it once first.
+# On Linux and macOS, Czkawka and FFmpeg come from install.sh instead, so the tests use exactly what it installs: run it once first.
 [env]
 _.path = ["~/.local/share/photo-cull/tools"]
 

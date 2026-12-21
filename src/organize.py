@@ -79,7 +79,7 @@ def main(argv=None):
     moved = 0
     for src, dest in moves:
         dest.parent.mkdir(exist_ok=True)
-        if dest.exists():  # it appeared since the plan was made, and on Linux a rename would overwrite it
+        if dest.exists():  # it appeared since the plan was made, and outside Windows a rename would overwrite it
             print(f"Leaving {src.name}: {dest.parent.name} already has a file with this name")
             continue
         os.rename(src, dest)

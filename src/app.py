@@ -1,4 +1,4 @@
-"""Choose a folder, then scan and review it. Started by photo-cull.cmd on Windows and photo-cull.sh on Linux.
+"""Choose a folder, then scan and review it. Started by photo-cull.cmd on Windows and photo-cull.sh elsewhere.
 
 uv run src/app.py [FOLDER] [--sort-by-year] [--port N]
 """
@@ -22,6 +22,8 @@ def problem(folder):
     """Why this folder can't be used, or None."""
     if not folder.is_dir():
         return f"{folder} is not a folder."
+    if cull.in_apple_photos(folder.resolve()):
+        return "That is an Apple Photos library, which photo-cull can't use. Choose an ordinary folder with photos."
     folder, own = folder.resolve(), (REPORT.resolve(), QUARANTINE.resolve())
     if any(folder.is_relative_to(p) for p in own):
         return "That is one of photo-cull's own folders. Choose the folder with your photos."
@@ -48,15 +50,17 @@ def pick():
     except tkinter.TclError as e:  # Linux without a desktop, such as over SSH
         sys.exit(f"Can't open a window to choose a folder ({e}). Add the folder to the command instead.")
     root.withdraw()
+    title = "Choose the folder with your photos"
+    # a Mac would attach the windows to the hidden one, and shows a message instead of a title
+    mac = sys.platform == "darwin"
+    owner, text = ({}, {"message": title}) if mac else ({"parent": root}, {"title": title})
     root.attributes("-topmost", True)  # otherwise it can open behind the console
     start = start_folder()
     try:
-        while chosen := filedialog.askdirectory(
-            parent=root, initialdir=start, mustexist=True, title="Choose the folder with your photos"
-        ):
+        while chosen := filedialog.askdirectory(initialdir=start, mustexist=True, **owner, **text):
             if not (why := problem(Path(chosen))):
                 return Path(chosen)
-            messagebox.showerror("photo-cull", why, parent=root)
+            messagebox.showerror("photo-cull", why, **owner)
     finally:
         root.destroy()
     sys.exit("No folder chosen.")

@@ -59,6 +59,11 @@ def media_in(folder):
     return (p for p in folder.rglob("*") if ext(p) in MEDIA and p.is_file())
 
 
+def in_apple_photos(path):
+    """Whether this is an Apple Photos library or inside one. Moving files out of it would damage it."""
+    return any(ext(part) == ".photoslibrary" for part in Path(path).parts)
+
+
 def digest(path):
     """Short id for a path, used in thumbnail names and the review page's links."""
     return hashlib.sha1(path.encode()).hexdigest()[:16]
@@ -252,6 +257,7 @@ def czkawka(kind, dirs, files, *extra, aliases=None):
         cmd = [exe, kind]
         for d in dirs:
             cmd += ["-d", str(d)]
+        cmd += ["-E", "*.photoslibrary*"]  # only to save time: `files` has nothing from there
         # on a terminal, czkawka shows its own progress there and clears it when done
         stderr = None if sys.stderr.isatty() else subprocess.PIPE
         p = run(cmd + ["-m", "1", "-N", "-W", "-C", str(out), *extra], stderr)
@@ -461,9 +467,11 @@ def main(argv=None):
         sys.exit("OUTDIR must be outside the scanned folders")
     outdir.mkdir(parents=True, exist_ok=True)
 
-    stats = dict(sorted((str(p), p.stat()) for r in roots for p in media_in(r)))
+    # Macs add a ._ file beside each file on some drives; it has the same extension but is not a photo
+    found = (p for r in roots for p in media_in(r) if not in_apple_photos(p) and not p.name.startswith("._"))
+    stats = dict(sorted((str(p), p.stat()) for p in found))
     if not stats:
-        sys.exit("No photos or videos found")
+        sys.exit("No photos or videos found. Photos kept in Apple Photos can't be scanned.")
     files = {p: s.st_size for p, s in stats.items()}
     metrics = score(stats, outdir / "cache.json")
     live = live_pairs(files, metrics)
