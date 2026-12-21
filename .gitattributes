@@ -12,5 +12,6 @@ mise.toml export-ignore
 package.json export-ignore
 pnpm-lock.yaml export-ignore
 renovate.json export-ignore
+SECURITY.md export-ignore
 tests export-ignore
 tsconfig.json export-ignore
