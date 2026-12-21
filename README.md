@@ -152,7 +152,7 @@ Set `version` in `pyproject.toml`, run `uv lock`, commit, push and wait for the 
 like those of [earlier releases](https://github.com/mscrivo/photo-cull/releases), in a file outside this folder, then:
 
 ```shell
-gh release create v0.7.0 --title "photo-cull 0.7.0" --notes-file NOTES.md
+gh release create v0.7.1 --title "photo-cull 0.7.1" --notes-file NOTES.md
 ```
 
 ## Licence
