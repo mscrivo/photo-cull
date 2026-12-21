@@ -1,4 +1,4 @@
-"""Choose a folder, then scan and review it. Started by photo-cull.cmd on Windows and photo-cull.sh on Linux.
+"""Choose a folder, then scan and review it. Started by photo-cull.cmd on Windows and photo-cull.sh elsewhere.
 
 uv run src/app.py [FOLDER] [--sort-by-year] [--port N]
 """
@@ -7,6 +7,7 @@ import argparse
 import ctypes
 import socket
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import cull
@@ -22,6 +23,8 @@ def problem(folder):
     """Why this folder can't be used, or None."""
     if not folder.is_dir():
         return f"{folder} is not a folder."
+    if cull.in_apple_photos(folder.resolve()):
+        return "That is an Apple Photos library, which photo-cull can't use. Choose an ordinary folder with photos."
     folder, own = folder.resolve(), (REPORT.resolve(), QUARANTINE.resolve())
     if any(folder.is_relative_to(p) for p in own):
         return "That is one of photo-cull's own folders. Choose the folder with your photos."
@@ -48,18 +51,27 @@ def pick():
     except tkinter.TclError as e:  # Linux without a desktop, such as over SSH
         sys.exit(f"Can't open a window to choose a folder ({e}). Add the folder to the command instead.")
     root.withdraw()
+    title = "Choose the folder with your photos"
+    # a Mac would attach the windows to the hidden one, and shows a message instead of a title
+    mac = sys.platform == "darwin"
+    owner, text = ({}, {"message": title}) if mac else ({"parent": root}, {"title": title})
     root.attributes("-topmost", True)  # otherwise it can open behind the console
     start = start_folder()
     try:
-        while chosen := filedialog.askdirectory(
-            parent=root, initialdir=start, mustexist=True, title="Choose the folder with your photos"
-        ):
+        while chosen := filedialog.askdirectory(initialdir=start, mustexist=True, **owner, **text):
             if not (why := problem(Path(chosen))):
                 return Path(chosen)
-            messagebox.showerror("photo-cull", why, parent=root)
+            messagebox.showerror("photo-cull", why, **owner)
     finally:
         root.destroy()
     sys.exit("No folder chosen.")
+
+
+def pick_apart():
+    """pick() in a process of its own. A Mac counts a process that has shown a window as an app from then on, and as
+    hung (the beach ball) when it goes on to scan and serve the review instead of answering."""
+    with ProcessPoolExecutor(1) as ex:
+        return ex.submit(pick).result()
 
 
 def main(argv=None):
@@ -74,7 +86,7 @@ def main(argv=None):
             sys.exit("A review is already open. Close its window first, then try again.")
     if a.folder and (why := problem(a.folder)):
         sys.exit(why)
-    folder = (a.folder or pick()).resolve()
+    folder = (a.folder or (pick_apart if sys.platform == "darwin" else pick)()).resolve()
     REPORT.mkdir(parents=True, exist_ok=True)
     LAST.write_text(str(folder), "utf-8")
     print(f"photo-cull {review.VERSION}\nPhotos: {folder}\n")
