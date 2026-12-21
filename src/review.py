@@ -130,21 +130,8 @@ class Review:
         self.ids |= {digest(m["from"]): m["from"] for b in self.batches for m in b["moves"]}  # from earlier scans too
         self.lock = threading.Lock()
         self.database = Database(self.report)
-        self.adopt_log()
-        waiting = {i["key"] for kind in TITLES for i in self.pending(kind)}
-        self.settled = {i["key"] for i in self.items} - waiting  # by earlier reviews
-
-    def adopt_log(self):
-        """Up to 0.6.0 the log recorded which groups were reviewed. Move those of the current report to the database."""
-        adopted = set()
-        for b in self.batches:
-            if items := [i for i in self.items if i["key"] in b.get("reviewed", [])]:
-                self.remember(b["id"], items)
-                adopted |= {i["key"] for i in items}
-        if adopted:
-            for b in self.batches:
-                b["reviewed"] = [k for k in b.get("reviewed", []) if k not in adopted]
-            self.save()
+        # what earlier reviews had not settled
+        self.asked = {kind: {i["key"] for i in items} for kind, items in self.waiting().items()}
 
     def fingerprint(self, path):
         return self.files[path].get("fingerprint") or cull.fingerprint(path)
@@ -216,23 +203,28 @@ class Review:
             if not set(paths) <= set(now):
                 raise ValueError("That page is out of date. Reload it.")
             videos = {m["with"]: (m["to"], m["from"]) for m in self.in_quarantine() if "with" in m}
-            back = [(p, fingerprint) for p in paths if (fingerprint := cull.fingerprint(now[p]))]
             res = self.shift([(now[p], p) for p in paths] + [videos[p] for p in paths if p in videos])
-            self.database.put_back([(p, fingerprint) for p, fingerprint in back if not os.path.exists(now[p])])
+            back = [p for p in paths if not os.path.exists(now[p])]
+            self.database.put_back([(p, fingerprint) for p in back if (fingerprint := cull.fingerprint(p))])
             return res
 
-    def pending(self, kind):
+    def waiting(self):
+        """-> {kind: pending(kind)}"""
+        kept = self.database.kept()
+        return {kind: self.pending(kind, kept) for kind in TITLES}
+
+    def pending(self, kind, kept=None):
         """Groups with something to decide: a file the user has not kept before, or more copies of it than they kept."""
-        kept = self.database.kept().get(kind, {})
+        kept = (self.database.kept() if kept is None else kept).get(kind, {})
         out = []
         for i in self.items:
             if i["kind"] == kind:
                 alive = [p for p in i["paths"] if os.path.exists(p)]
                 if len(alive) >= (1 if kind == "poor" else 2):
                     prints = {p: self.fingerprint(p) for p in alive}
-                    if any(n > kept.get(fingerprint, 0) for fingerprint, n in Counter(prints.values()).items()):
-                        # copies are all the same, so which of them was kept before says nothing about these
-                        before = [p for p in alive if kind != "exact" and prints[p] in kept]
+                    copies = Counter(prints.values())
+                    before = [p for p in alive if copies[prints[p]] <= kept.get(prints[p], 0)]
+                    if len(before) < len(alive):
                         out.append({**i, "paths": alive, "kept_before": before})
         return out
 
@@ -379,14 +371,12 @@ class Review:
                 ]
             groups.append({"key": i["key"], "figures": figures})
         # an undo brings back what an earlier review settled
-        settled = self.settled - {i["key"] for i in waiting}
-        here = [i["key"] in settled for i in self.items if i["kind"] == kind]
-        total, left = here.count(False), len(waiting)
+        total, left = len(self.asked[kind] | {i["key"] for i in waiting}), len(waiting)
         page_no = math.ceil((total - left) / PAGE) + 1
         last = self.batches[-1]["moves"] if self.batches else None
         return {
             "groups": groups,
-            "settled": sum(here),
+            "settled": sum(i["kind"] == kind for i in self.items) - total,
             "total": total,
             "left": left,
             "page_no": page_no,
@@ -396,7 +386,9 @@ class Review:
         }
 
     def page(self, kind, token, n=1):
-        waiting = {k: self.pending(k) for k in TITLES}
+        """`kind` is a tab, or None for the first one with something to review."""
+        waiting = self.waiting()
+        kind = kind or next((k for k in TITLES if waiting[k]), "quarantine")
         removed = list(self.quarantined())
         tabs = [{"kind": k, "title": title, "count": len(waiting[k])} for k, title in TITLES.items()]
         tabs.append({"kind": "quarantine", "title": "Quarantine", "count": len(removed)})
@@ -407,6 +399,22 @@ class Review:
         return TEMPLATES.get_template("review.html").render(
             kind=kind, token=token, tabs=tabs, folder=str(self.quarantine), version=VERSION, **data
         )
+
+
+def adopt_log(report, quarantine):
+    """Up to 0.6.0 the log recorded which groups were reviewed, as ids that only match the report they were made from.
+    Move those of the current report to the database."""
+    log = Path(quarantine) / "log.json"
+    if not log.exists() or not any(b.get("reviewed") for b in json.loads(log.read_text("utf-8"))):
+        return
+    review = Review(report, quarantine)
+    for b in review.batches:
+        reviewed = set(b.get("reviewed", []))
+        items = [i for i in review.items if i["key"] in reviewed]
+        if items:
+            review.remember(b["id"], items)
+            b["reviewed"] = sorted(reviewed - {i["key"] for i in items})
+    review.save()
 
 
 def serve(review, port):
@@ -470,7 +478,7 @@ def serve(review, port):
                 args = {k: v[0] for k, v in parse_qs(query).items()}
                 kind, n = args.get("s"), args.get("n", "")
                 if kind not in [*TITLES, "quarantine"]:
-                    kind = next((k for k in TITLES if review.pending(k)), "quarantine")
+                    kind = None
                 page = review.page(kind, token, int(n) if n.isdecimal() else 1)
                 return self.reply(200, page, "text/html; charset=utf-8")
             if path in ASSETS:
@@ -526,6 +534,7 @@ def main(argv=None):
     ap.add_argument("-q", "--quarantine", required=True, type=Path)
     ap.add_argument("-p", "--port", type=int, default=PORT)
     a = ap.parse_args(argv)
+    adopt_log(a.report, a.quarantine)
     try:
         server = serve(Review(a.report, a.quarantine), a.port)
     except OSError as e:

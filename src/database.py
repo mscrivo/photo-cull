@@ -5,7 +5,7 @@ recognised by their contents, so a choice still counts after they are moved or r
 """
 
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 VERSION = 1  # of the schema, kept in the file. When changing it, upgrade older files in Database.prepare
@@ -35,34 +35,37 @@ class Database:
         if version < VERSION:
             db.executescript(f"{SCHEMA} PRAGMA user_version = {VERSION};")
 
-    def run(self, sql, rows=((),)):
-        """Run `sql` once for each of `rows`, all or nothing. -> what the last one found"""
+    @contextmanager
+    def connect(self):
+        """A connection for one change, which happens completely or not at all."""
         # opened each time, because the review answers every request in a thread of its own
         with closing(sqlite3.connect(self.file)) as db, db:
             self.prepare(db)
-            found = []
-            for row in rows:
-                found = db.execute(sql, row).fetchall()
-            return found
+            yield db
 
     def add_choices(self, rows):
         """`rows` are (batch, kind, item, path, fingerprint, kept)."""
-        self.run("INSERT OR REPLACE INTO choices VALUES (?, ?, ?, ?, ?, ?)", rows)
+        with self.connect() as db:
+            db.executemany("INSERT OR REPLACE INTO choices VALUES (?, ?, ?, ?, ?, ?)", rows)
 
     def put_back(self, files):
         """`files` are (path, fingerprint). Putting a file back is choosing to keep it."""
-        self.run("UPDATE choices SET kept = 1 WHERE path = ? AND fingerprint = ?", files)
+        with self.connect() as db:
+            db.executemany("UPDATE choices SET kept = 1 WHERE path = ? AND fingerprint = ?", files)
 
     def forget_choices(self, batch):
-        self.run("DELETE FROM choices WHERE batch = ?", [(batch,)])
+        with self.connect() as db:
+            db.execute("DELETE FROM choices WHERE batch = ?", (batch,))
 
     def kept(self):
         """-> {kind: {fingerprint: how many copies were kept together}}"""
         out = {}
-        for kind, fingerprint, copies in self.run(
-            "SELECT kind, fingerprint, MAX(copies) FROM"
-            " (SELECT kind, fingerprint, COUNT(*) AS copies FROM choices WHERE kept GROUP BY batch, item, fingerprint)"
-            " GROUP BY kind, fingerprint"
-        ):
-            out.setdefault(kind, {})[fingerprint] = copies
+        with self.connect() as db:
+            for kind, fingerprint, copies in db.execute(
+                "SELECT kind, fingerprint, MAX(copies) FROM"
+                " (SELECT kind, fingerprint, COUNT(*) AS copies FROM choices"
+                " WHERE kept GROUP BY batch, item, fingerprint)"
+                " GROUP BY kind, fingerprint"
+            ):
+                out.setdefault(kind, {})[fingerprint] = copies
         return out

@@ -10,7 +10,7 @@ import pytest
 
 import cull
 from database import VERSION, Database
-from review import Review
+from review import Review, adopt_log
 from test_cull import scene
 from test_review import save_report
 
@@ -121,6 +121,7 @@ def test_log_from_0_6_0(tmp_path):
     log = [{"id": "1", "reviewed": [first, second, "another folder's"], "moves": [{"from": b, "to": str(moved)}]}]
     (t / "q" / "log.json").write_text(json.dumps(log), "utf-8")
 
+    adopt_log(t / "rep", t / "q")
     r = Review(t / "rep", t / "q")
     assert names(r.pending("similar")) == [["e.jpg", "f.jpg"]]
     assert r.batches[0]["reviewed"] == ["another folder's"], "kept for when that folder is scanned again"

@@ -91,10 +91,9 @@ def main(argv=None):
     REPORT.mkdir(parents=True, exist_ok=True)
     LAST.write_text(str(folder), "utf-8")
     print(f"photo-cull {review.VERSION}\nPhotos: {folder}\n")
-    # Up to 0.6.0, what was reviewed was recorded in a way that needs the report the scan is about to replace.
-    # Opening the review saves it. Without a usable report there is nothing to save.
+    # needs the report that the scan is about to replace; without a usable one there is nothing to adopt
     with contextlib.suppress(OSError, ValueError, KeyError):
-        review.Review(REPORT, QUARANTINE)
+        review.adopt_log(REPORT, QUARANTINE)
     if a.sort_by_year:  # before the scan, which records where every file is
         organize.main([str(folder)])
         print()

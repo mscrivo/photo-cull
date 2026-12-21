@@ -53,7 +53,7 @@ def test(tmp_path):
         app.main([str(photos), "--port", "1"])
         assert ran == ["scan", "review"] and app.start_folder() == photos
         # what 0.6.0 left behind has to be read before anything is moved or scanned
-        with patch.object(app.review, "Review", lambda *a: ran.append("adopt")):
+        with patch.object(app.review, "adopt_log", lambda *a: ran.append("adopt")):
             app.main([str(photos), "--port", "1", "--sort-by-year"])
         assert ran[2:] == ["adopt", "sort", "scan", "review"]
 
