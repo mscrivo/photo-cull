@@ -1,6 +1,6 @@
 [project]
 name = "photo-cull"
-version = "0.5.1"
+version = "0.5.2"
 description = "Find, review and quarantine duplicate and poor-quality photos and videos, locally"
 license = "MIT"
 requires-python = ">=3.11"
