@@ -4,6 +4,7 @@ uv run src/app.py [FOLDER] [--sort-by-year] [--port N]
 """
 
 import argparse
+import contextlib
 import ctypes
 import socket
 import sys
@@ -90,6 +91,9 @@ def main(argv=None):
     REPORT.mkdir(parents=True, exist_ok=True)
     LAST.write_text(str(folder), "utf-8")
     print(f"photo-cull {review.VERSION}\nPhotos: {folder}\n")
+    # needs the report that the scan is about to replace; without a usable one there is nothing to adopt
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        review.adopt_log(REPORT, QUARANTINE)
     if a.sort_by_year:  # before the scan, which records where every file is
         organize.main([str(folder)])
         print()

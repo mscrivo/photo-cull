@@ -80,6 +80,18 @@ Reads JPG, PNG, GIF, HEIC, MP4 and MOV. A Live Photo's picture and video are kep
 
 Scores are cached, so later scans only process new or moved files. Cutoffs are at the top of `src/cull.py`.
 
+### Running it again
+
+Run photo-cull again whenever you've added photos. It remembers what you kept, even if you have since moved or renamed the
+files or emptied the quarantine, and only asks about:
+
+- Groups with a photo you haven't decided on yet. The ones you kept before are shown too, but don't start ticked
+- New copies of a file, if there are now more than you chose to keep
+- Photos you have edited since, which count as new
+
+**Undo last page** also forgets what you chose on that page. To start over and be asked about everything again, close
+photo-cull and delete `photo-cull.db` in `photo-cull-report`.
+
 ## Optional: sort loose files into year folders
 
 On Windows, copy the photo-cull shortcut, open the copy's **Properties** and add `--sort-by-year` to the end of
