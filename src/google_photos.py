@@ -18,15 +18,15 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from cull import media_in
+from cull import AnyPath, media_in
 
 
-def fingerprint(path):
+def fingerprint(path: AnyPath) -> str:
     with open(path, "rb") as f:
         return base64.b64encode(hashlib.file_digest(f, "sha1").digest()).decode()
 
 
-def to_trash(quarantine, library):
+def to_trash(quarantine: Path, library: Path) -> tuple[list[str], int]:
     """-> (fingerprints to trash, number skipped because an identical file is still in the library)."""
     log = json.loads((quarantine / "log.json").read_text("utf-8"))
     gone = [m["to"] for b in log for m in b["moves"] if os.path.exists(m["to"])]
@@ -42,7 +42,7 @@ def to_trash(quarantine, library):
     return sorted(set(prints) - kept), sum(h in kept for h in prints)
 
 
-def copy(text):
+def copy(text: str) -> bool:
     """Put text on the clipboard. -> whether that worked"""
     own = {"win32": [["clip"]], "darwin": [["pbcopy"]]}
     tools = own.get(sys.platform, [["wl-copy"], ["xclip", "-selection", "clipboard"]])
@@ -53,7 +53,7 @@ def copy(text):
     )
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("quarantine", type=Path)
     ap.add_argument("library", type=Path)

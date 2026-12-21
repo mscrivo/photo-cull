@@ -138,7 +138,7 @@ def test(tmp_path):
         assert status("/", Host="evil.example") == 403
         with patch("review.open_file") as opened:
             ask = json.dumps({"path": P["a2"]}).encode()
-            token = re.search(r'data-token="([^"]+)"', get("/").decode())[1]
+            (token,) = re.findall(r'data-token="([^"]+)"', get("/").decode())
             assert status("/open", ask) == 403 and not opened.called
             assert status("/open", ask, **{"X-Token": token}) == 200
         opened.assert_called_once_with(r.quarantined()[P["a2"]])  # where it is now

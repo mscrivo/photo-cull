@@ -131,7 +131,7 @@ installs. Then, in this folder:
 ```shell
 mise trust
 mise install     # the exact tool versions, only for this folder
-mise run lint    # the quick checks: Ruff, ShellCheck, Biome, TypeScript, markdownlint and the lock file
+mise run lint    # the quick checks: Ruff, ty, ShellCheck, Biome, TypeScript, markdownlint and the lock file
 mise run check   # everything CI runs: the quick checks and the tests
 mise run fix     # format, and fix what can be fixed automatically
 mise run test -k browser   # only some of the tests
@@ -140,6 +140,8 @@ mise run test -k browser   # only some of the tests
 The Python files in `src/` do the work; the review page is in `src/web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
 JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
 Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium elsewhere.
+
+[ty](https://docs.astral.sh/ty/) checks the types in the Python files, so functions in `src/` need type annotations.
 
 Running any of the checks once also switches on a pre-commit hook, which runs `mise run lint` before each commit.
 
