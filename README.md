@@ -1,5 +1,18 @@
 # photo-cull
 
+## Temporary: try this branch on a Mac
+
+Remove this section before merging. Paste into **Terminal**:
+
+```shell
+curl -fL https://github.com/mscrivo/photo-cull/archive/refs/heads/feat/macos.tar.gz -o /tmp/photo-cull.tar.gz
+curl -fsSL https://raw.githubusercontent.com/mscrivo/photo-cull/feat/macos/install.sh | bash -s -- --from /tmp/photo-cull.tar.gz
+```
+
+Then open **photo-cull** from the Applications folder in your home folder.
+
+## About
+
 Finds duplicate, near-duplicate and poor-quality photos and videos, then lets you review and quarantine them.
 Everything runs locally: no photos leave the computer, and nothing is deleted automatically.
 
