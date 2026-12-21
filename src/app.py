@@ -4,6 +4,7 @@ uv run src/app.py [FOLDER] [--sort-by-year] [--port N]
 """
 
 import argparse
+import ctypes
 import socket
 import sys
 from pathlib import Path
@@ -40,6 +41,8 @@ def pick():
     import tkinter
     from tkinter import filedialog, messagebox
 
+    if sys.platform == "win32":  # otherwise Windows stretches the picker, which blurs it on scaled displays
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # per monitor, v2
     try:
         root = tkinter.Tk()
     except tkinter.TclError as e:  # Linux without a desktop, such as over SSH
