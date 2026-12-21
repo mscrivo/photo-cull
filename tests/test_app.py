@@ -24,6 +24,7 @@ def test(tmp_path):
     with (
         patch.multiple(app, DOCS=docs, REPORT=rep, QUARANTINE=q, LAST=rep / "last-folder.txt"),
         patch.object(Path, "home", lambda: home),
+        patch.object(app, "pick_apart", lambda: app.pick()),  # the patches below don't reach another process
         patch.object(app.organize, "main", lambda a: ran.append("sort")),
         patch.object(app.cull, "main", lambda a: ran.append("scan")),
         patch.object(app.review, "main", lambda a: ran.append("review")),

@@ -7,6 +7,7 @@ import argparse
 import ctypes
 import socket
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import cull
@@ -66,6 +67,13 @@ def pick():
     sys.exit("No folder chosen.")
 
 
+def pick_apart():
+    """pick() in a process of its own. A Mac counts a process that has shown a window as an app from then on, and as
+    hung (the beach ball) when it goes on to scan and serve the review instead of answering."""
+    with ProcessPoolExecutor(1) as ex:
+        return ex.submit(pick).result()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", nargs="?", type=Path)
@@ -78,7 +86,7 @@ def main(argv=None):
             sys.exit("A review is already open. Close its window first, then try again.")
     if a.folder and (why := problem(a.folder)):
         sys.exit(why)
-    folder = (a.folder or pick()).resolve()
+    folder = (a.folder or (pick_apart if sys.platform == "darwin" else pick)()).resolve()
     REPORT.mkdir(parents=True, exist_ok=True)
     LAST.write_text(str(folder), "utf-8")
     print(f"photo-cull {review.VERSION}\nPhotos: {folder}\n")
