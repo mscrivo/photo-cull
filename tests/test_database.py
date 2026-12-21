@@ -1,4 +1,4 @@
-"""What later reviews remember of earlier ones."""
+"""What is remembered between runs."""
 
 import json
 import shutil
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import cull
-from choices import VERSION, Choices
+from database import VERSION, Database
 from review import Review
 from test_cull import scene
 from test_review import save_report
@@ -20,14 +20,16 @@ def names(items):
 
 
 def test_schema_version(tmp_path):
-    choices = Choices(tmp_path)
-    choices.add([("1", "exact", "g", p, "same", True) for p in "ab"] + [("1", "similar", "h", "a", "same", True)])
-    assert choices.kept() == {"exact": {"same": 2}, "similar": {"same": 1}}
-    with closing(sqlite3.connect(choices.file)) as db:
+    database = Database(tmp_path)
+    database.add_choices(
+        [("1", "exact", "g", p, "same", True) for p in "ab"] + [("1", "similar", "h", "a", "same", True)]
+    )
+    assert database.kept() == {"exact": {"same": 2}, "similar": {"same": 1}}
+    with closing(sqlite3.connect(database.file)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (VERSION,)
         db.execute(f"PRAGMA user_version = {VERSION + 1}")
     with pytest.raises(SystemExit, match="newer photo-cull"):
-        choices.kept()
+        database.kept()
 
 
 def test_rescans(tmp_path):
@@ -91,7 +93,7 @@ def test_rescans(tmp_path):
     assert r.restore([str(d / "new.jpg")])["moved"] == 1
     assert not scan().pending("similar"), "a file that was put back is suggested again"
 
-    (t / "rep" / "choices.db").unlink()  # how to start over
+    (t / "rep" / "photo-cull.db").unlink()  # how to start over
     assert [len(w) for w in waiting(scan())] == [1, 1, 1]
 
 

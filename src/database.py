@@ -1,13 +1,14 @@
-"""What the user chose in earlier reviews, so that later ones don't ask again. An SQLite file in the report folder.
+"""What photo-cull remembers between runs, in an SQLite file in the report folder.
 
-Files are recognised by their contents, so a choice still counts after they are moved or renamed.
+The table `choices` has what the user chose in earlier reviews, so that later ones don't ask again. Files are
+recognised by their contents, so a choice still counts after they are moved or renamed.
 """
 
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-VERSION = 1  # of the schema, kept in the file. When changing it, upgrade older files in Choices.prepare
+VERSION = 1  # of the schema, kept in the file. When changing it, upgrade older files in Database.prepare
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS choices (
     batch TEXT NOT NULL,        -- the page it was made on: an id in the quarantine's log.json
@@ -23,9 +24,9 @@ CREATE INDEX IF NOT EXISTS choices_path ON choices (path, fingerprint);  -- for 
 """
 
 
-class Choices:
+class Database:
     def __init__(self, folder):
-        self.file = Path(folder) / "choices.db"
+        self.file = Path(folder) / "photo-cull.db"
 
     def prepare(self, db):
         (version,) = db.execute("PRAGMA user_version").fetchone()
@@ -44,7 +45,7 @@ class Choices:
                 found = db.execute(sql, row).fetchall()
             return found
 
-    def add(self, rows):
+    def add_choices(self, rows):
         """`rows` are (batch, kind, item, path, fingerprint, kept)."""
         self.run("INSERT OR REPLACE INTO choices VALUES (?, ?, ?, ?, ?, ?)", rows)
 
@@ -52,7 +53,7 @@ class Choices:
         """`files` are (path, fingerprint). Putting a file back is choosing to keep it."""
         self.run("UPDATE choices SET kept = 1 WHERE path = ? AND fingerprint = ?", files)
 
-    def forget(self, batch):
+    def forget_choices(self, batch):
         self.run("DELETE FROM choices WHERE batch = ?", [(batch,)])
 
     def kept(self):

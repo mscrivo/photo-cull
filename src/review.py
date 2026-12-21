@@ -3,7 +3,7 @@
     python src/review.py REPORTDIR -q QUARANTINEDIR
 
 Files are only ever moved, never deleted. QUARANTINEDIR/log.json records every move, and Undo reverses them.
-REPORTDIR/choices.db remembers what was kept, so that it is not suggested again after another scan.
+REPORTDIR/photo-cull.db remembers what was kept, so that it is not suggested again after another scan.
 Keep QUARANTINEDIR outside any synced folder (Dropbox, OneDrive...), or the files stay in the cloud.
 """
 
@@ -36,8 +36,8 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from PIL import Image, ImageOps
 
 import cull
-from choices import Choices
 from cull import digest, ext
+from database import Database
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 PAGE = 40  # groups (or single files) per page
@@ -129,13 +129,13 @@ class Review:
         self.batches = json.loads(self.log.read_text("utf-8")) if self.log.exists() else []
         self.ids |= {digest(m["from"]): m["from"] for b in self.batches for m in b["moves"]}  # from earlier scans too
         self.lock = threading.Lock()
-        self.choices = Choices(self.report)
+        self.database = Database(self.report)
         self.adopt_log()
         waiting = {i["key"] for kind in TITLES for i in self.pending(kind)}
         self.settled = {i["key"] for i in self.items} - waiting  # by earlier reviews
 
     def adopt_log(self):
-        """Up to 0.6.0 the log recorded which groups were reviewed. Move those of the current report to `choices`."""
+        """Up to 0.6.0 the log recorded which groups were reviewed. Move those of the current report to the database."""
         adopted = set()
         for b in self.batches:
             if items := [i for i in self.items if i["key"] in b.get("reviewed", [])]:
@@ -151,7 +151,7 @@ class Review:
 
     def remember(self, batch, items, removed=()):
         """Record that everything in `items` was kept, except `removed` and what was already gone."""
-        self.choices.add(
+        self.database.add_choices(
             [
                 (batch, i["kind"], i["key"], p, fingerprint, p not in removed)
                 for i in items
@@ -218,12 +218,12 @@ class Review:
             videos = {m["with"]: (m["to"], m["from"]) for m in self.in_quarantine() if "with" in m}
             back = [(p, fingerprint) for p in paths if (fingerprint := cull.fingerprint(now[p]))]
             res = self.shift([(now[p], p) for p in paths] + [videos[p] for p in paths if p in videos])
-            self.choices.put_back([(p, fingerprint) for p, fingerprint in back if not os.path.exists(now[p])])
+            self.database.put_back([(p, fingerprint) for p, fingerprint in back if not os.path.exists(now[p])])
             return res
 
     def pending(self, kind):
         """Groups with something to decide: a file the user has not kept before, or more copies of it than they kept."""
-        kept = self.choices.kept().get(kind, {})
+        kept = self.database.kept().get(kind, {})
         out = []
         for i in self.items:
             if i["kind"] == kind:
@@ -293,7 +293,7 @@ class Review:
                 [(m["to"], m["from"]) for m in b["moves"] if os.path.exists(m["to"]) or not os.path.exists(m["from"])]
             )
             if not res["failed"]:
-                self.choices.forget(b["id"])
+                self.database.forget_choices(b["id"])
                 self.batches.pop()
                 self.save()
             return res

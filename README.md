@@ -90,7 +90,7 @@ files or emptied the quarantine, and only asks about:
 - Photos you have edited since, which count as new
 
 **Undo last page** also forgets what you chose on that page. To start over and be asked about everything again, close
-photo-cull and delete `choices.db` in `photo-cull-report`.
+photo-cull and delete `photo-cull.db` in `photo-cull-report`.
 
 ## Optional: sort loose files into year folders
 
