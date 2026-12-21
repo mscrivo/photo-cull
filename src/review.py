@@ -25,10 +25,12 @@ import threading
 import tomllib
 import webbrowser
 from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, NotRequired, TypedDict
 from urllib.parse import parse_qs
 
 import numpy as np
@@ -36,7 +38,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from PIL import Image, ImageOps
 
 import cull
-from cull import digest, ext
+from cull import AnyPath, FileInfo, digest, ext
 from database import Database
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
@@ -60,8 +62,42 @@ TEMPLATES = Environment(
     loader=FileSystemLoader(WEB), autoescape=True, undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True
 )
 
+Better = list[tuple[str, float]]  # sharper photos of the same scene, with how many seconds apart they were taken
 
-def signature(path):
+
+class Item(TypedDict):
+    """One thing to decide: a group of the report, or a single poor photo or video."""
+
+    key: str
+    kind: str  # exact, similar or poor
+    paths: list[str]
+    why: dict[str, str]  # of the files suggested for removal
+    unsure: list[str]
+
+
+class Waiting(Item):
+    """An item that still has something to decide. `paths` has only the files that are still there."""
+
+    kept_before: list[str]
+
+
+Move = TypedDict("Move", {"from": str, "to": str, "with": NotRequired[str]})  # with: the photo this video belongs to
+
+
+class Batch(TypedDict):
+    """An entry of log.json: what was removed from one page."""
+
+    id: str
+    moves: list[Move]
+    reviewed: NotRequired[list[str]]  # see adopt_log
+
+
+class Moved(TypedDict):
+    moved: int
+    failed: list[str]
+
+
+def signature(path: AnyPath) -> np.ndarray | None:
     """The photo shrunk to 20x20 colours, where blur no longer matters. None if unreadable."""
     try:
         with Image.open(path) as im:
@@ -72,7 +108,7 @@ def signature(path):
         return None
 
 
-def alike(a, b, shift=3):
+def alike(a: np.ndarray, b: np.ndarray, shift: int = 3) -> float:
     """Best correlation of two signatures, allowing for the camera having moved a little."""
     best, n = 0.0, len(a)
     for dy in range(-shift, shift + 1):
@@ -85,7 +121,7 @@ def alike(a, b, shift=3):
     return best
 
 
-def open_file(path):
+def open_file(path: str) -> None:
     """Show a file in the program the user has chosen for its type."""
     if sys.platform == "win32":
         os.startfile(path)
@@ -98,16 +134,21 @@ class NothingLeft(ValueError):
     """The move would leave no copy of some photos, so the user has to confirm it."""
 
 
+def item_key(kind: str, paths: list[str]) -> str:
+    return hashlib.sha1("\n".join([kind, *paths]).encode()).hexdigest()
+
+
 class Review:
-    def __init__(self, report, quarantine):
+    def __init__(self, report: AnyPath, quarantine: AnyPath) -> None:
         self.report, self.quarantine = Path(report).resolve(), Path(quarantine).resolve()
         data = json.loads((self.report / "report.json").read_text("utf-8"))
-        self.files = data["files"]
+        self.files: dict[str, FileInfo] = data["files"]
         self.ids = {digest(p): p for p in self.files}
         if any(self.quarantine.is_relative_to(d) for d in {Path(p).parent for p in self.files}):
             raise SystemExit("The quarantine folder must be outside the scanned folders")
-        self.items = [
+        self.items: list[Item] = [
             {
+                "key": item_key(g["kind"], cull.members(g)),
                 "kind": g["kind"],
                 "paths": cull.members(g),
                 "why": {r["path"]: r["why"] for r in g["rejects"]},
@@ -116,27 +157,27 @@ class Review:
             for g in data["groups"]
         ]
         self.items += [
-            {"kind": "poor", "paths": [p], "why": {p: ", ".join(w)}, "unsure": []} for p, w in data["poor"].items()
+            {"key": item_key("poor", [p]), "kind": "poor", "paths": [p], "why": {p: ", ".join(w)}, "unsure": []}
+            for p, w in data["poor"].items()
         ]
-        for i in self.items:
-            i["key"] = hashlib.sha1("\n".join([i["kind"], *i["paths"]]).encode()).hexdigest()
-        self.poor, self.live = data["poor"], data.get("live", {})
+        self.poor: dict[str, list[str]] = data["poor"]
+        self.live: dict[str, str] = data.get("live", {})
         self.times = {p: t for p, m in self.files.items() if "sharp" in m and (t := cull.when(p, m))}
         self.timeline = sorted((t, p) for p, t in self.times.items())
-        self.signatures = {}
+        self.signatures: dict[str, np.ndarray | None] = {}
         self.quarantine.mkdir(parents=True, exist_ok=True)
         self.log = self.quarantine / "log.json"
-        self.batches = json.loads(self.log.read_text("utf-8")) if self.log.exists() else []
+        self.batches: list[Batch] = json.loads(self.log.read_text("utf-8")) if self.log.exists() else []
         self.ids |= {digest(m["from"]): m["from"] for b in self.batches for m in b["moves"]}  # from earlier scans too
         self.lock = threading.Lock()
         self.database = Database(self.report)
         # what earlier reviews had not settled
         self.asked = {kind: {i["key"] for i in items} for kind, items in self.waiting().items()}
 
-    def fingerprint(self, path):
+    def fingerprint(self, path: str) -> str | None:
         return self.files[path].get("fingerprint") or cull.fingerprint(path)
 
-    def remember(self, batch, items, removed=()):
+    def remember(self, batch: str, items: Iterable[Item], removed: Collection[str] = ()) -> None:
         """Record that everything in `items` was kept, except `removed` and what was already gone."""
         self.database.add_choices(
             [
@@ -147,17 +188,17 @@ class Review:
             ]
         )
 
-    def save(self):
+    def save(self) -> None:
         tmp = self.log.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.batches, indent=1), "utf-8")
         os.replace(tmp, self.log)
 
-    def signature(self, path):
+    def signature(self, path: str) -> np.ndarray | None:
         if path not in self.signatures:
             self.signatures[path] = signature(path)
         return self.signatures[path]
 
-    def better(self, path):
+    def better(self, path: str) -> Better:
         """Up to two sharper photos of the same scene still in the library, most alike first: [(path, seconds apart)]."""
         taken = self.times.get(path)
         if taken is None:
@@ -180,15 +221,15 @@ class Review:
         ]
         return [(other, gap) for score, other, gap in sorted(scored, reverse=True)[:2] if score >= ALIKE]
 
-    def in_quarantine(self):
+    def in_quarantine(self) -> list[Move]:
         """Logged moves whose file is still in quarantine, most recently removed first."""
         return [m for b in reversed(self.batches) for m in b["moves"] if os.path.exists(m["to"])]
 
-    def quarantined(self):
+    def quarantined(self) -> dict[str, str]:
         """{original path: where it is now}. A Live Photo's video is left out, because it follows its photo."""
         return {m["from"]: m["to"] for m in self.in_quarantine() if "with" not in m}
 
-    def locate(self, path):
+    def locate(self, path: str) -> str:
         """Where a file is now. Checks only this file's own moves: quarantined() looks at every file ever removed."""
         if os.path.exists(path):
             return path
@@ -196,7 +237,7 @@ class Review:
         moved = (m["to"] for b in self.batches for m in b["moves"] if m["from"] == path and "with" not in m)
         return next((to for to in moved if os.path.exists(to)), path)
 
-    def restore(self, paths):
+    def restore(self, paths: list[str]) -> Moved:
         """Put chosen files back. That counts as keeping them, so they are not suggested again."""
         with self.lock:
             now = self.quarantined()
@@ -208,27 +249,27 @@ class Review:
             self.database.put_back([(b["id"], m["from"]) for b in self.batches for m in b["moves"] if m["to"] in back])
             return res
 
-    def waiting(self):
+    def waiting(self) -> dict[str, list[Waiting]]:
         """-> {kind: pending(kind)}"""
         kept = self.database.kept()
         return {kind: self.pending(kind, kept) for kind in TITLES}
 
-    def pending(self, kind, kept=None):
+    def pending(self, kind: str, kept: dict[str, dict[str, int]] | None = None) -> list[Waiting]:
         """Groups with something to decide: a file the user has not kept before, or more copies of it than they kept."""
-        kept = (self.database.kept() if kept is None else kept).get(kind, {})
-        out = []
+        known = (self.database.kept() if kept is None else kept).get(kind, {})
+        out: list[Waiting] = []
         for i in self.items:
             if i["kind"] == kind:
                 alive = [p for p in i["paths"] if os.path.exists(p)]
                 if len(alive) >= (1 if kind == "poor" else 2):
                     prints = {p: self.fingerprint(p) for p in alive}
                     copies = Counter(prints.values())
-                    before = [p for p in alive if copies[prints[p]] <= kept.get(prints[p], 0)]
+                    before = [p for p in alive if (print_ := prints[p]) and copies[print_] <= known.get(print_, 0)]
                     if len(before) < len(alive):
                         out.append({**i, "paths": alive, "kept_before": before})
         return out
 
-    def emptied_by(self, ticked):
+    def emptied_by(self, ticked: set[str]) -> list[Item]:
         """Groups that removing `ticked` would leave without any photo, whether or not they are on this page."""
         return [
             i
@@ -238,7 +279,7 @@ class Review:
             and not any(p not in ticked and os.path.exists(p) for p in i["paths"])
         ]
 
-    def move(self, keys, ticked, remove_all=False):
+    def move(self, keys: list[str], ticked: Collection[str], remove_all: bool = False) -> Moved:
         """Quarantine `ticked` and mark the items in `keys` reviewed. Checks everything before moving anything."""
         with self.lock:
             items = [i for i in self.items if i["key"] in set(keys)]
@@ -259,10 +300,10 @@ class Review:
                     raise ValueError(f"{Path(p).name} changed since the scan. Run cull.py again.")
             stamp = datetime.now().strftime("%Y-%m-%d %H.%M.%S.%f")
 
-            def dest(path):
+            def dest(path: str) -> str:
                 return str(self.quarantine / stamp / Path(path).relative_to(Path(path).anchor))
 
-            moves = [{"from": p, "to": dest(p)} for p in sorted(ticked)]
+            moves: list[Move] = [{"from": p, "to": dest(p)} for p in sorted(ticked)]
             # the moving half of a Live Photo goes with its photo
             moves += [
                 {"from": video, "to": dest(video), "with": p}
@@ -274,7 +315,7 @@ class Review:
             self.remember(stamp, items, ticked)
             return self.shift([(m["from"], m["to"]) for m in moves])
 
-    def undo(self):
+    def undo(self) -> Moved:
         """Put the latest batch back. It stays in the log if anything could not be restored."""
         with self.lock:
             if not self.batches:
@@ -291,8 +332,9 @@ class Review:
             return res
 
     @staticmethod
-    def shift(pairs):
-        moved, failed = 0, []
+    def shift(pairs: Iterable[tuple[str, str]]) -> Moved:
+        moved = 0
+        failed: list[str] = []
         for src, dst in pairs:
             try:
                 if os.path.exists(dst):
@@ -310,7 +352,7 @@ class Review:
                 failed.append(f"{Path(src).name}: {e}")
         return {"moved": moved, "failed": failed}
 
-    def figure(self, path, label, ticked=False, stays=False):
+    def figure(self, path: str, label: str, ticked: bool = False, stays: bool = False) -> dict[str, Any]:
         """What the page shows for one file."""
         m = self.files.get(path) or {"bytes": os.path.getsize(self.locate(path))}  # quarantined in an earlier scan
         p = Path(path)
@@ -332,7 +374,7 @@ class Review:
             "thumb": cull.thumb_path(path, self.report).exists(),
         }
 
-    def quarantine_page(self, removed, n):
+    def quarantine_page(self, removed: list[str], n: int) -> dict[str, Any]:
         pages = max(1, math.ceil(len(removed) / SKIM))
         n = min(max(n, 1), pages)
         reasons = {p: why for i in self.items for p, why in i["why"].items()}
@@ -342,7 +384,7 @@ class Review:
         ]
         return {"groups": groups, "page_no": n, "pages": pages, "last_page": False, "undo": None}
 
-    def better_shots(self, paths):
+    def better_shots(self, paths: Iterable[str]) -> dict[str, Better]:
         """-> {photo: better(photo)}, with thumbnails made for the shots found. Videos are left out."""
         photos = [p for p in paths if ext(p) in cull.PHOTO]
         with ThreadPoolExecutor(8) as ex:
@@ -350,7 +392,7 @@ class Review:
             list(ex.map(lambda p: cull.thumb(p, self.report), {p for shots in better.values() for p, _ in shots}))
         return better
 
-    def review_page(self, kind, waiting):
+    def review_page(self, kind: str, waiting: list[Waiting]) -> dict[str, Any]:
         todo = waiting[:PAGE]
         better = self.better_shots([i["paths"][0] for i in todo]) if kind == "poor" else {}
         groups = []
@@ -360,7 +402,7 @@ class Review:
                 why = i["why"].get(p)
                 only_one = p in better and not better[p]  # poor, but there is no better shot to keep instead
                 ticked = bool(why) and p not in i["unsure"] and p not in i["kept_before"] and not only_one
-                if p in better:
+                if why and p in better:
                     why += " | no better shot found" if only_one else " | better shot found"
                 if why and p in i["kept_before"]:
                     why += " | you kept it before"
@@ -385,7 +427,7 @@ class Review:
             "undo": None if last is None else sum(os.path.exists(m["to"]) for m in last),
         }
 
-    def page(self, kind, token, n=1):
+    def page(self, kind: str | None, token: str, n: int = 1) -> str:
         """`kind` is a tab, or None for the first one with something to review."""
         waiting = self.waiting()
         kind = kind or next((k for k in TITLES if waiting[k]), "quarantine")
@@ -401,7 +443,7 @@ class Review:
         )
 
 
-def adopt_log(report, quarantine):
+def adopt_log(report: AnyPath, quarantine: AnyPath) -> None:
     """Up to 0.6.0 the log recorded which groups were reviewed, as ids that only match the report they were made from.
     Move those of the current report to the database."""
     log = Path(quarantine) / "log.json"
@@ -417,12 +459,21 @@ def adopt_log(report, quarantine):
     review.save()
 
 
-def serve(review, port):
+def serve(review: Review, port: int) -> ThreadingHTTPServer:
     token = secrets.token_urlsafe(16)
 
     class Handler(BaseHTTPRequestHandler):
-        def reply(self, code, body, ctype="application/json", cache="no-store", headers=None):
-            if isinstance(body, dict):
+        server: ThreadingHTTPServer  # ty: ignore[incompatible-mutable-override]  # the only kind that uses this
+
+        def reply(
+            self,
+            code: int,
+            body: Mapping[str, Any] | str | bytes,
+            ctype: str = "application/json",
+            cache: str = "no-store",
+            headers: dict[str, str] | None = None,
+        ) -> None:
+            if isinstance(body, Mapping):
                 body = json.dumps(body)
             if isinstance(body, str):
                 body = body.encode()
@@ -443,7 +494,7 @@ def serve(review, port):
             except ConnectionError:
                 pass  # the browser moved on to another picture
 
-        def media(self, path):
+        def media(self, path: str) -> None:
             """Read into memory and close before sending: a file held open could not be moved."""
             if ext(path) in cull.HEIC:  # browsers can't show it
                 out = io.BytesIO()
@@ -464,13 +515,13 @@ def serve(review, port):
             served = f"bytes {start}-{start + len(body) - 1}/{size}"
             self.reply(206, body, ctype, headers={"Accept-Ranges": "bytes", "Content-Range": served})
 
-        def local(self):  # stops other websites reaching this server through DNS tricks
+        def local(self) -> bool:  # stops other websites reaching this server through DNS tricks
             ok = self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
             if not ok:
                 self.reply(403, {"error": "forbidden"})
             return ok
 
-        def do_GET(self):
+        def do_GET(self) -> None:
             if not self.local():
                 return
             path, _, query = self.path.partition("?")
@@ -495,7 +546,7 @@ def serve(review, port):
                 return self.reply(404, {"error": "file is gone"})
             self.reply(404, {"error": "not found"})
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             if not self.local():
                 return
             if not secrets.compare_digest(self.headers.get("X-Token", ""), token):
@@ -517,7 +568,7 @@ def serve(review, port):
             except (ValueError, KeyError, OSError, sqlite3.Error) as e:
                 self.reply(400, {"error": str(e)})
 
-        def log_message(self, *a):
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     class Server(ThreadingHTTPServer):
@@ -528,7 +579,7 @@ def serve(review, port):
     return Server(("127.0.0.1", port), Handler)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("report", type=Path)
     ap.add_argument("-q", "--quarantine", required=True, type=Path)

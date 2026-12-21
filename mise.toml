@@ -10,6 +10,7 @@ node = "26.15.1"
 pnpm = "12.30.1"
 ruff = "0.17.8"
 shellcheck = "0.12.0"
+ty = "1.5.0"
 uv = "0.14.0"
 
 [tasks.check]
@@ -19,7 +20,7 @@ depends = ["lint", "test"]
 [tasks.lint]
 description = "The quick checks, also run before each commit"
 depends = ["packages"]
-run = ["ruff check", "ruff format --check", "shellcheck install.sh photo-cull.sh", "pnpm exec biome ci --error-on-warnings", "pnpm exec tsc", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
+run = ["ruff check", "ruff format --check", "uv run --locked --group test ty check", "shellcheck install.sh photo-cull.sh", "pnpm exec biome ci --error-on-warnings", "pnpm exec tsc", "pnpm exec markdownlint-cli2", "uv lock --check --quiet"]
 
 [tasks.fix]
 description = "Format the code and fix what can be fixed automatically"

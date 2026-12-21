@@ -19,9 +19,11 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from typing import Any, NotRequired, TypedDict, TypeVar
 
 import numpy as np
 from PIL import ExifTags, Image, ImageOps
@@ -52,26 +54,67 @@ FINGERPRINT_ENDS = 64 << 10  # how much of each end of a file its fingerprint re
 
 GAPS = {60: "within a minute", 3600: "within an hour", 86400: "within a day", math.inf: "over a day apart"}
 
+T = TypeVar("T")
+AnyPath = str | os.PathLike[str]
 
-def ext(path):
+
+class Metrics(TypedDict, total=False):
+    """What was measured of a file: only `error`, or else the size and what its kind of file has."""
+
+    error: str
+    w: int
+    h: int
+    taken: str | None
+    # photos
+    sharp: float
+    p5: float
+    p95: float
+    # videos
+    duration: float
+    black: float
+    motion: float | None
+    blur: float | None
+
+
+class FileInfo(Metrics, total=False):
+    """What the report says of a file."""
+
+    bytes: int
+    capture_time: str | None
+    fingerprint: str | None  # only of files the review shows
+
+
+class Reject(TypedDict):
+    path: str
+    why: str
+    unsure: NotRequired[bool]  # the user should decide
+
+
+class Group(TypedDict):
+    kind: str  # exact or similar
+    keep: str
+    rejects: list[Reject]
+
+
+def ext(path: AnyPath) -> str:
     return Path(path).suffix.lower()
 
 
-def media_in(folder):
+def media_in(folder: Path) -> Iterator[Path]:
     return (p for p in folder.rglob("*") if ext(p) in MEDIA and p.is_file())
 
 
-def in_apple_photos(path):
+def in_apple_photos(path: AnyPath) -> bool:
     """Whether this is an Apple Photos library or inside one. Moving files out of it would damage it."""
     return any(ext(part) == ".photoslibrary" for part in Path(path).parts)
 
 
-def digest(path):
+def digest(path: str) -> str:
     """Short id for a path, used in thumbnail names and the review page's links."""
     return hashlib.sha1(path.encode()).hexdigest()[:16]
 
 
-def fingerprint(path):
+def fingerprint(path: AnyPath) -> str | None:
     """Short id for a file's contents, which stays the same when it is moved or renamed. None if it can't be read.
     Reads only both ends, because videos are big. With the size, that is enough to tell photos and videos apart."""
     try:
@@ -84,22 +127,22 @@ def fingerprint(path):
         return None
 
 
-def thumb_path(path, outdir):
+def thumb_path(path: str, outdir: Path) -> Path:
     return outdir / "thumbs" / f"{digest(path)}.jpg"
 
 
-def members(group):
+def members(group: Group) -> list[str]:
     """Every path in a report group, the keeper first."""
     return [group["keep"], *(r["path"] for r in group["rejects"])]
 
 
-def exif_taken(im):
+def exif_taken(im: Image.Image) -> str | None:
     """Capture date as EXIF writes it, like "2024:05:06 07:08:09", or None."""
     taken = im.getexif().get_ifd(ExifTags.IFD.Exif).get(ExifTags.Base.DateTimeOriginal)
     return str(taken).strip("\0 ") if taken else None
 
 
-def sharpness(gray):
+def sharpness(gray: np.ndarray) -> float:
     """Detail in the sharpest tenth of the frame, so a soft background alone isn't 'blurry'.
     Takes the weaker of the two directions, because motion blur only smears one of them."""
     h, w = gray.shape
@@ -115,14 +158,14 @@ def sharpness(gray):
     return float(np.percentile(tiles, 90))
 
 
-def load_gray(im):
+def load_gray(im: Image.Image) -> Image.Image:
     im.draft("L", (1024, 1024))
     im = im.convert("L")
     im.thumbnail((1024, 1024), Image.Resampling.BOX)
     return im
 
 
-def analyze_photo(path):
+def analyze_photo(path: AnyPath) -> Metrics:
     try:
         with Image.open(path) as im:
             w, h = im.size
@@ -141,20 +184,20 @@ def analyze_photo(path):
     }
 
 
-def run(cmd, stderr=subprocess.PIPE):
+def run(cmd: list[str], stderr: int | None = subprocess.PIPE) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=stderr, text=True, encoding="utf-8", errors="replace")
 
 
-def step(n, what):
+def step(n: int, what: str) -> None:
     print(f"Step {n} of 5: {what}", flush=True)
 
 
-def progress(what, results, total):
+def progress(what: str, results: Iterable[T], total: int) -> Iterator[T]:
     """Pass `results` on as they come in, with one line on screen that counts them."""
     start = shown = time.monotonic()
     live = sys.stdout.isatty()
 
-    def show(text, end=""):  # padded, to cover what the line said before
+    def show(text: str, end: str = "") -> None:  # padded, to cover what the line said before
         print(f"\r  {f'{what}: {text}':<60}" if live else f"  {what}: {text}", end=end, flush=True)
 
     if live and total:
@@ -170,12 +213,12 @@ def progress(what, results, total):
         show(f"{total} done", "\n")
 
 
-def analyze_video(path):
+def analyze_video(path: str) -> Metrics:
     entries = "stream=width,height:format=duration:format_tags=creation_time"
     p = run([*f"ffprobe -v error -select_streams v:0 -show_entries {entries} -of json".split(), path])
     try:
         info = json.loads(p.stdout)
-        out = {
+        out: Metrics = {
             "w": info["streams"][0]["width"],
             "h": info["streams"][0]["height"],
             "duration": float(info["format"]["duration"]),
@@ -193,7 +236,7 @@ def analyze_video(path):
         ]
     )
 
-    def values(key):
+    def values(key: str) -> list[float]:
         return [float(v) for v in re.findall(rf"^lavfi\.{key}=(-?[\d.]+)", p.stdout, re.M)]
 
     luma, diff, blur = values(r"signalstats\.YAVG"), values(r"signalstats\.YDIF")[1:], values("blur")
@@ -205,7 +248,7 @@ def analyze_video(path):
     return out
 
 
-def problems(m):
+def problems(m: Metrics) -> list[str]:
     """Reasons a file looks poor. Empty means fine."""
     if "error" in m:
         return ["damaged or unreadable"]
@@ -230,10 +273,10 @@ def problems(m):
     return out
 
 
-def live_pairs(paths, metrics):
+def live_pairs(paths: Collection[str], metrics: Mapping[str, Metrics]) -> dict[str, str]:
     """-> {photo: its Live Photo video}. The two halves are judged, moved and restored as one."""
 
-    def stem(path):
+    def stem(path: str) -> str:
         return os.path.normcase(os.path.splitext(path)[0])
 
     photos = {stem(p): p for p in paths if ext(p) in PHOTO}
@@ -244,7 +287,7 @@ def live_pairs(paths, metrics):
     }
 
 
-def preview(path, folder):
+def preview(path: str, folder: Path) -> str | None:
     """Small JPEG stand-in for a HEIC photo, which the czkawka CLI can't read. -> its path, or None if unreadable."""
     s = os.stat(path)
     dest = folder / (hashlib.sha1(f"{path}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".jpg")
@@ -259,7 +302,9 @@ def preview(path, folder):
     return str(dest)
 
 
-def czkawka(kind, dirs, files, *extra, aliases=None):
+def czkawka(
+    kind: str, dirs: Iterable[Path], files: Iterable[str], *extra: str, aliases: dict[str, str] | None = None
+) -> list[list[str]]:
     """-> groups of paths, spelled as in `files` (czkawka lowercases parts of Windows paths).
     `aliases` maps stand-in files to the real ones."""
     real = {os.path.normcase(p): p for p in files} | {os.path.normcase(k): v for k, v in (aliases or {}).items()}
@@ -279,9 +324,9 @@ def czkawka(kind, dirs, files, *extra, aliases=None):
         if p.returncode:
             sys.exit(f"czkawka {kind} failed ({p.returncode}):\n{p.stdout[-1000:]}{(p.stderr or '')[-1000:]}")
         data = json.loads(out.read_text("utf-8")) if out.exists() else []
-    groups = []
+    groups: list[list[str]] = []
 
-    def walk(node):  # each mode nests its groups differently; a group is always a list of {path: ...}
+    def walk(node: Any) -> None:  # each mode nests its groups differently; a group is always a list of {path: ...}
         if isinstance(node, list) and node and all(isinstance(x, dict) and "path" in x for x in node):
             groups.append([real[k] for x in node if (k := os.path.normcase(os.path.normpath(x["path"]))) in real])
         elif isinstance(node, (list, dict)):
@@ -292,30 +337,34 @@ def czkawka(kind, dirs, files, *extra, aliases=None):
     return groups
 
 
-def capture_time(path, m):
+def capture_time(path: str, m: Metrics) -> str | None:
     if m.get("taken"):
         return m["taken"]
     n = re.search(r"(\d{4})-(\d\d)-(\d\d) (\d\d)\.(\d\d)\.(\d\d)", Path(path).name)
     return "{}:{}:{} {}:{}:{}".format(*n.groups()) if n else None
 
 
-def when(path, m):
+def when(path: str, m: Metrics) -> datetime | None:
     """Capture time as a datetime, or None."""
     try:
-        return datetime(*map(int, re.findall(r"\d+", capture_time(path, m) or "")[:6]))
+        parts = map(int, re.findall(r"\d+", capture_time(path, m) or "")[:6])
+        return datetime(*parts)  # ty: ignore[invalid-argument-type]  # it can't tell that there are at most six
     except (TypeError, ValueError):
         return None
 
 
-def gap_label(times):
+def gap_label(times: Collection[datetime | None]) -> str:
     """How far apart the first and last of these capture times are, as a key for breakdown()."""
-    if not all(times):
+    known = [t for t in times if t]
+    if len(known) < len(times):
         return "unknown"
-    seconds = (max(times) - min(times)).total_seconds()
+    seconds = (max(known) - min(known)).total_seconds()
     return next(label for limit, label in GAPS.items() if seconds <= limit)
 
 
-def breakdown(files, metrics, groups, poor):
+def breakdown(
+    files: Collection[str], metrics: Mapping[str, Metrics], groups: list[Group], poor: dict[str, list[str]]
+) -> None:
     """Counts per capture year, and how far apart in time the similar shots are. No filenames."""
     year = {p: t.year if (t := when(p, metrics[p])) else "none" for p in files}
     kinds = {r["path"]: g["kind"] for g in groups for r in g["rejects"]} | dict.fromkeys(poor, "poor")
@@ -329,7 +378,7 @@ def breakdown(files, metrics, groups, poor):
     print("Poor quality:", ", ".join(f"{n} {w}" for w, n in sorted(reasons.items())))
 
 
-def keeper_rank(path, m, size, biggest):
+def keeper_rank(path: str, m: Metrics, size: int, biggest: int) -> tuple[float, ...]:
     """Sort key for similar shots: the highest is kept. Earlier entries matter more."""
     return (
         round(m.get("duration", 0)),  # the longest video
@@ -341,7 +390,7 @@ def keeper_rank(path, m, size, biggest):
     )
 
 
-def compare(path, keep, metrics):
+def compare(path: str, keep: str, metrics: Mapping[str, Metrics]) -> Reject:
     """-> the report entry for a similar shot: {path, why}, plus unsure if the user should decide."""
     m, keep_m = metrics[path], metrics[keep]
     taken, keep_taken = when(path, m), when(keep, keep_m)
@@ -355,9 +404,17 @@ def compare(path, keep, metrics):
     return {"path": path, "why": "smaller copy of the same shot" if same_time and resized else "similar shot"}
 
 
-def decide(files, metrics, exact, similar, live=()):
+def decide(
+    files: Mapping[str, int],
+    metrics: Mapping[str, Metrics],
+    exact: list[list[str]],
+    similar: list[list[str]],
+    live: Collection[str] = (),
+) -> list[Group]:
     """-> list of {keep, rejects:[{path, why}], kind}. A file is rejected at most once, and never a keeper."""
-    groups, gone, kept = [], set(), set()
+    groups: list[Group] = []
+    gone: set[str] = set()
+    kept: set[str] = set()
     for g in exact:
         if len(g) < 2:
             continue
@@ -375,7 +432,7 @@ def decide(files, metrics, exact, similar, live=()):
             continue
         biggest = max(metrics[p]["w"] * metrics[p]["h"] for p in g)
         ranks = {p: keeper_rank(p, metrics[p], files[p], biggest) for p in g}
-        keep = max(g, key=ranks.get)
+        keep = max(g, key=ranks.__getitem__)
         rejects = [compare(p, keep, metrics) for p in g if p != keep and p not in kept]
         if rejects:
             kept.add(keep)
@@ -384,7 +441,7 @@ def decide(files, metrics, exact, similar, live=()):
     return groups
 
 
-def thumb(path, outdir):
+def thumb(path: str, outdir: Path) -> None:
     dest = thumb_path(path, outdir)
     if not dest.exists():
         try:
@@ -400,12 +457,19 @@ def thumb(path, outdir):
             pass  # unreadable file: the review shows its name without a picture
 
 
-def write_report(outdir, files, metrics, groups, poor, live):
+def write_report(
+    outdir: Path,
+    files: Mapping[str, int],
+    metrics: Mapping[str, Metrics],
+    groups: list[Group],
+    poor: dict[str, list[str]],
+    live: dict[str, str],
+) -> dict[str, int]:
     """Write report.json and the thumbnails review.py shows. -> summary counts"""
     shown = sorted({p for g in groups for p in members(g)} | set(poor))
     (outdir / "thumbs").mkdir(exist_ok=True)
 
-    def prepare(path):
+    def prepare(path: str) -> FileInfo:
         thumb(path, outdir)
         return {"fingerprint": fingerprint(path)}
 
@@ -448,7 +512,7 @@ def write_report(outdir, files, metrics, groups, poor, live):
     return summary
 
 
-def score(stats, cache_file):
+def score(stats: Mapping[str, os.stat_result], cache_file: Path) -> dict[str, Metrics]:
     """-> {path: metrics}, measuring only the files that are not in the cache yet."""
     cache = json.loads(cache_file.read_text("utf-8")) if cache_file.exists() else {}
     key = {p: f"{CACHE_VERSION}|{p}|{s.st_size}|{s.st_mtime_ns}" for p, s in stats.items()}
@@ -470,7 +534,7 @@ def score(stats, cache_file):
     return {p: cache[key[p]] for p in stats}
 
 
-def make_previews(photos, folder):
+def make_previews(photos: list[str], folder: Path) -> dict[str, str]:
     """Fill `folder` with a preview of each photo and nothing else. -> {preview: photo}"""
     folder.mkdir(exist_ok=True)
     with ProcessPoolExecutor() as ex:
@@ -483,7 +547,7 @@ def make_previews(photos, folder):
     return previews
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dirs", nargs="+", type=Path)
     ap.add_argument("-o", "--out", required=True, type=Path)

@@ -19,7 +19,7 @@ from PIL import Image
 from cull import MEDIA, PHOTO, exif_taken, ext
 
 
-def year_of(path):
+def year_of(path: Path) -> int:
     for y, m, d in re.findall(r"(?<!\d)((?:19|20)\d\d)[-_]?(\d\d)[-_]?(\d\d)(?!\d)", path.name):
         try:
             return date(int(y), int(m), int(d)).year
@@ -36,7 +36,7 @@ def year_of(path):
     return datetime.fromtimestamp(path.stat().st_mtime).year
 
 
-def plan(root, include_current=False):
+def plan(root: Path, include_current: bool = False) -> tuple[list[tuple[Path, Path]], dict[Path, str]]:
     """-> (moves, left) where left maps each unmoved file to the reason."""
     current = date.today().year
     moves, left = [], {}
@@ -60,7 +60,7 @@ def plan(root, include_current=False):
     return moves, left
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", type=Path)
     ap.add_argument("--include-current-year", action="store_true")

@@ -10,6 +10,7 @@ import socket
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import cull
 import organize
@@ -20,7 +21,7 @@ REPORT, QUARANTINE = DOCS / "photo-cull-report", DOCS / "photo-cull-quarantine"
 LAST = REPORT / "last-folder.txt"
 
 
-def problem(folder):
+def problem(folder: Path) -> str | None:
     """Why this folder can't be used, or None."""
     if not folder.is_dir():
         return f"{folder} is not a folder."
@@ -33,7 +34,7 @@ def problem(folder):
         return f"{folder} contains photo-cull's own folders in {DOCS}. Choose a folder with just your photos."
 
 
-def start_folder():
+def start_folder() -> Path:
     """Where the picker opens: the last folder used, else a likely place for photos."""
     last = [Path(LAST.read_text("utf-8"))] if LAST.exists() else []
     home = Path.home()
@@ -41,7 +42,7 @@ def start_folder():
     return next(p for p in places if p.is_dir())
 
 
-def pick():
+def pick() -> Path:
     import tkinter
     from tkinter import filedialog, messagebox
 
@@ -55,7 +56,8 @@ def pick():
     title = "Choose the folder with your photos"
     # a Mac would attach the windows to the hidden one, and shows a message instead of a title
     mac = sys.platform == "darwin"
-    owner, text = ({}, {"message": title}) if mac else ({"parent": root}, {"title": title})
+    owner: dict[str, Any] = {} if mac else {"parent": root}
+    text: dict[str, Any] = {"message" if mac else "title": title}
     root.attributes("-topmost", True)  # otherwise it can open behind the console
     start = start_folder()
     try:
@@ -68,14 +70,14 @@ def pick():
     sys.exit("No folder chosen.")
 
 
-def pick_apart():
+def pick_apart() -> Path:
     """pick() in a process of its own. A Mac counts a process that has shown a window as an app from then on, and as
     hung (the beach ball) when it goes on to scan and serve the review instead of answering."""
     with ProcessPoolExecutor(1) as ex:
         return ex.submit(pick).result()
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", nargs="?", type=Path)
     ap.add_argument("--sort-by-year", action="store_true", help="first offer to move loose files into year folders")

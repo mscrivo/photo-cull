@@ -106,7 +106,7 @@ def test_heic(tmp_path):
 
 
 def test_unsure():
-    m = {
+    m: dict[str, cull.Metrics] = {
         n: {"w": 10, "h": 10, "taken": t, "sharp": s}
         for n, t, s in [
             ("a", "2020:01:01 10:00:00", 9),
@@ -116,6 +116,19 @@ def test_unsure():
     }
     (g,) = cull.decide(dict.fromkeys(m, 1), m, [], [["a", "b", "c"]])
     assert g["keep"] == "a" and [bool(r.get("unsure")) for r in g["rejects"]] == [False, True], g
+
+
+def test_no_capture_date():
+    """Photos that were sent or edited often lose their date. That says nothing about whether they match."""
+    m: dict[str, cull.Metrics] = {
+        "dated.jpg": {"w": 10, "h": 10, "taken": "2020:01:01 10:00:00", "sharp": 9},
+        "big.jpg": {"w": 20, "h": 20, "taken": None, "sharp": 9},
+        "small.jpg": {"w": 5, "h": 5, "taken": None, "sharp": 9},
+    }
+    for names, keep in ((["dated.jpg", "big.jpg"], "big.jpg"), (["dated.jpg", "small.jpg"], "dated.jpg")):
+        (g,) = cull.decide(dict.fromkeys(m, 1), m, [], [names])
+        assert g["keep"] == keep and [r["why"] for r in g["rejects"]] == ["similar shot"], g
+    assert cull.gap_label([cull.when(p, m[p]) for p in m]) == "unknown"
 
 
 def test_progress(capsys):

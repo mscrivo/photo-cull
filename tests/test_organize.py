@@ -23,11 +23,12 @@ def test(tmp_path):
     (d / "2018").mkdir()
     (d / "2018" / "2018-05-05 01.01.01.jpg").write_bytes(b"other")
     (d / "undated.mp4").write_bytes(b"x")
-    os.utime(d / "undated.mp4", (datetime(2016, 6, 1).timestamp(),) * 2)
+    in_2016 = datetime(2016, 6, 1).timestamp()
+    os.utime(d / "undated.mp4", (in_2016, in_2016))
     for n in ("live.mov", "taken.mov", "2017/taken.mov"):  # modified in other years than the photos were taken
         (d / "2017").mkdir(exist_ok=True)
         (d / n).write_bytes(n.encode())
-        os.utime(d / n, (datetime(2016, 6, 1).timestamp(),) * 2)
+        os.utime(d / n, (in_2016, in_2016))
     ex = Image.Exif()
     tags = ex.get_ifd(ExifTags.IFD.Exif)
     tags[ExifTags.Base.DateTimeOriginal] = "2015:06:07 08:09:10"
