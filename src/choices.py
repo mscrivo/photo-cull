@@ -1,0 +1,67 @@
+"""What the user chose in earlier reviews, so that later ones don't ask again. An SQLite file in the report folder.
+
+Files are recognised by their contents, so a choice still counts after they are moved or renamed.
+"""
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+VERSION = 1  # of the schema, kept in the file. When changing it, upgrade older files in Choices.prepare
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS choices (
+    batch TEXT NOT NULL,        -- the page it was made on: an id in the quarantine's log.json
+    kind TEXT NOT NULL,         -- exact, similar or poor
+    item TEXT NOT NULL,         -- the group it was made in
+    path TEXT NOT NULL,         -- where the file was at the time
+    fingerprint TEXT NOT NULL,  -- see cull.fingerprint
+    kept INTEGER NOT NULL,      -- 1 if it was kept or put back, 0 if removed
+    PRIMARY KEY (batch, item, path)
+);
+CREATE INDEX IF NOT EXISTS choices_kept ON choices (batch, item, fingerprint, kind) WHERE kept;  -- for kept()
+CREATE INDEX IF NOT EXISTS choices_path ON choices (path, fingerprint);  -- for put_back()
+"""
+
+
+class Choices:
+    def __init__(self, folder):
+        self.file = Path(folder) / "choices.db"
+
+    def prepare(self, db):
+        (version,) = db.execute("PRAGMA user_version").fetchone()
+        if version > VERSION:
+            raise SystemExit(f"{self.file} was made by a newer photo-cull. Update photo-cull, then try again.")
+        if version < VERSION:
+            db.executescript(f"{SCHEMA} PRAGMA user_version = {VERSION};")
+
+    def run(self, sql, rows=((),)):
+        """Run `sql` once for each of `rows`, all or nothing. -> what the last one found"""
+        # opened each time, because the review answers every request in a thread of its own
+        with closing(sqlite3.connect(self.file)) as db, db:
+            self.prepare(db)
+            found = []
+            for row in rows:
+                found = db.execute(sql, row).fetchall()
+            return found
+
+    def add(self, rows):
+        """`rows` are (batch, kind, item, path, fingerprint, kept)."""
+        self.run("INSERT OR REPLACE INTO choices VALUES (?, ?, ?, ?, ?, ?)", rows)
+
+    def put_back(self, files):
+        """`files` are (path, fingerprint). Putting a file back is choosing to keep it."""
+        self.run("UPDATE choices SET kept = 1 WHERE path = ? AND fingerprint = ?", files)
+
+    def forget(self, batch):
+        self.run("DELETE FROM choices WHERE batch = ?", [(batch,)])
+
+    def kept(self):
+        """-> {kind: {fingerprint: how many copies were kept together}}"""
+        out = {}
+        for kind, fingerprint, copies in self.run(
+            "SELECT kind, fingerprint, MAX(copies) FROM"
+            " (SELECT kind, fingerprint, COUNT(*) AS copies FROM choices WHERE kept GROUP BY batch, item, fingerprint)"
+            " GROUP BY kind, fingerprint"
+        ):
+            out.setdefault(kind, {})[fingerprint] = copies
+        return out

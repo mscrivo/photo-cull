@@ -3,6 +3,7 @@
     python src/review.py REPORTDIR -q QUARANTINEDIR
 
 Files are only ever moved, never deleted. QUARANTINEDIR/log.json records every move, and Undo reverses them.
+REPORTDIR/choices.db remembers what was kept, so that it is not suggested again after another scan.
 Keep QUARANTINEDIR outside any synced folder (Dropbox, OneDrive...), or the files stay in the cloud.
 """
 
@@ -17,11 +18,13 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
 import tomllib
 import webbrowser
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,6 +36,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from PIL import Image, ImageOps
 
 import cull
+from choices import Choices
 from cull import digest, ext
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text("utf-8"))["project"]["version"]
@@ -125,6 +129,36 @@ class Review:
         self.batches = json.loads(self.log.read_text("utf-8")) if self.log.exists() else []
         self.ids |= {digest(m["from"]): m["from"] for b in self.batches for m in b["moves"]}  # from earlier scans too
         self.lock = threading.Lock()
+        self.choices = Choices(self.report)
+        self.adopt_log()
+        waiting = {i["key"] for kind in TITLES for i in self.pending(kind)}
+        self.settled = {i["key"] for i in self.items} - waiting  # by earlier reviews
+
+    def adopt_log(self):
+        """Up to 0.6.0 the log recorded which groups were reviewed. Move those of the current report to `choices`."""
+        adopted = set()
+        for b in self.batches:
+            if items := [i for i in self.items if i["key"] in b.get("reviewed", [])]:
+                self.remember(b["id"], items)
+                adopted |= {i["key"] for i in items}
+        if adopted:
+            for b in self.batches:
+                b["reviewed"] = [k for k in b.get("reviewed", []) if k not in adopted]
+            self.save()
+
+    def fingerprint(self, path):
+        return self.files[path].get("fingerprint") or cull.fingerprint(path)
+
+    def remember(self, batch, items, removed=()):
+        """Record that everything in `items` was kept, except `removed` and what was already gone."""
+        self.choices.add(
+            [
+                (batch, i["kind"], i["key"], p, fingerprint, p not in removed)
+                for i in items
+                for p in i["paths"]
+                if os.path.exists(p) and (fingerprint := self.fingerprint(p))
+            ]
+        )
 
     def save(self):
         tmp = self.log.with_suffix(".tmp")
@@ -176,22 +210,30 @@ class Review:
         return next((to for to in moved if os.path.exists(to)), path)
 
     def restore(self, paths):
-        """Put chosen files back. They stay marked as reviewed, so they are not suggested again."""
+        """Put chosen files back. That counts as keeping them, so they are not suggested again."""
         with self.lock:
             now = self.quarantined()
             if not set(paths) <= set(now):
                 raise ValueError("That page is out of date. Reload it.")
             videos = {m["with"]: (m["to"], m["from"]) for m in self.in_quarantine() if "with" in m}
-            return self.shift([(now[p], p) for p in paths] + [videos[p] for p in paths if p in videos])
+            back = [(p, fingerprint) for p in paths if (fingerprint := cull.fingerprint(now[p]))]
+            res = self.shift([(now[p], p) for p in paths] + [videos[p] for p in paths if p in videos])
+            self.choices.put_back([(p, fingerprint) for p, fingerprint in back if not os.path.exists(now[p])])
+            return res
 
     def pending(self, kind):
-        done = {k for b in self.batches for k in b["reviewed"]}
+        """Groups with something to decide: a file the user has not kept before, or more copies of it than they kept."""
+        kept = self.choices.kept().get(kind, {})
         out = []
         for i in self.items:
-            if i["kind"] == kind and i["key"] not in done:
+            if i["kind"] == kind:
                 alive = [p for p in i["paths"] if os.path.exists(p)]
                 if len(alive) >= (1 if kind == "poor" else 2):
-                    out.append({**i, "paths": alive})
+                    prints = {p: self.fingerprint(p) for p in alive}
+                    if any(n > kept.get(fingerprint, 0) for fingerprint, n in Counter(prints.values()).items()):
+                        # copies are all the same, so which of them was kept before says nothing about these
+                        before = [p for p in alive if kind != "exact" and prints[p] in kept]
+                        out.append({**i, "paths": alive, "kept_before": before})
         return out
 
     def emptied_by(self, ticked):
@@ -235,9 +277,9 @@ class Review:
                 for p in sorted(ticked)
                 if (video := self.live.get(p)) and os.path.exists(video)
             ]
-            batch = {"id": stamp, "reviewed": list(keys), "moves": moves}
-            self.batches.append(batch)
+            self.batches.append({"id": stamp, "moves": moves})
             self.save()  # logged before moving, so a crash halfway can still be undone
+            self.remember(stamp, items, ticked)
             return self.shift([(m["from"], m["to"]) for m in moves])
 
     def undo(self):
@@ -251,6 +293,7 @@ class Review:
                 [(m["to"], m["from"]) for m in b["moves"] if os.path.exists(m["to"]) or not os.path.exists(m["from"])]
             )
             if not res["failed"]:
+                self.choices.forget(b["id"])
                 self.batches.pop()
                 self.save()
             return res
@@ -324,20 +367,26 @@ class Review:
             for p in i["paths"]:
                 why = i["why"].get(p)
                 only_one = p in better and not better[p]  # poor, but there is no better shot to keep instead
-                ticked = bool(why) and p not in i["unsure"] and not only_one
+                ticked = bool(why) and p not in i["unsure"] and p not in i["kept_before"] and not only_one
                 if p in better:
                     why += " | no better shot found" if only_one else " | better shot found"
+                if why and p in i["kept_before"]:
+                    why += " | you kept it before"
                 figures.append(self.figure(p, why or "suggested keeper", ticked))
                 figures += [
                     self.figure(other, f"stays: sharper, {gap:.0f}s apart", stays=True)
                     for other, gap in better.get(p, [])
                 ]
             groups.append({"key": i["key"], "figures": figures})
-        total, left = sum(i["kind"] == kind for i in self.items), len(waiting)
+        # an undo brings back what an earlier review settled
+        settled = self.settled - {i["key"] for i in waiting}
+        here = [i["key"] in settled for i in self.items if i["kind"] == kind]
+        total, left = here.count(False), len(waiting)
         page_no = math.ceil((total - left) / PAGE) + 1
         last = self.batches[-1]["moves"] if self.batches else None
         return {
             "groups": groups,
+            "settled": sum(here),
             "total": total,
             "left": left,
             "page_no": page_no,
@@ -457,7 +506,7 @@ def serve(review, port):
                 self.reply(404, {"error": "not found"})
             except NothingLeft as e:
                 self.reply(409, {"error": str(e), "confirm": True})
-            except (ValueError, KeyError, OSError) as e:
+            except (ValueError, KeyError, OSError, sqlite3.Error) as e:
                 self.reply(400, {"error": str(e)})
 
         def log_message(self, *a):

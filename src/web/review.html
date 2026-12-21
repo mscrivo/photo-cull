@@ -25,6 +25,9 @@
     The button below handles this page only, then shows the next one. Removed files go to {{ folder }}.
     If your photos sync to a cloud service such as Dropbox or OneDrive, they are removed there too.
     {%- if kind == "poor" %} Photos start ticked only if a sharper shot of the same scene, shown beside them, is staying.{% endif %}</p>
+  {% if settled %}
+  <p>{{ settled }} more {{ "is" if settled == 1 else "are" }} not shown, because you decided on {{ "it" if settled == 1 else "them" }} in an earlier review.</p>
+  {% endif %}
   {% endif %}
 
   <main>

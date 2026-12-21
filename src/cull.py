@@ -48,6 +48,8 @@ SIMILARITY = 30  # czkawka max difference, 0-40; lower for stricter matches
 CACHE_VERSION = 1  # bump when the metrics below change
 BLACK_LUMA = 24  # average brightness of a black video frame; part of the cached metrics
 
+FINGERPRINT_ENDS = 64 << 10  # how much of each end of a file its fingerprint reads
+
 GAPS = {60: "within a minute", 3600: "within an hour", 86400: "within a day", math.inf: "over a day apart"}
 
 
@@ -67,6 +69,19 @@ def in_apple_photos(path):
 def digest(path):
     """Short id for a path, used in thumbnail names and the review page's links."""
     return hashlib.sha1(path.encode()).hexdigest()[:16]
+
+
+def fingerprint(path):
+    """Short id for a file's contents, which stays the same when it is moved or renamed. None if it can't be read.
+    Reads only both ends, because videos are big. With the size, that is enough to tell photos and videos apart."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(FINGERPRINT_ENDS)
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - FINGERPRINT_ENDS))
+            return hashlib.sha1(b"%d|" % size + head + f.read()).hexdigest()
+    except OSError:
+        return None
 
 
 def thumb_path(path, outdir):
@@ -389,8 +404,14 @@ def write_report(outdir, files, metrics, groups, poor, live):
     """Write report.json and the thumbnails review.py shows. -> summary counts"""
     shown = sorted({p for g in groups for p in members(g)} | set(poor))
     (outdir / "thumbs").mkdir(exist_ok=True)
+
+    def prepare(path):
+        thumb(path, outdir)
+        return {"fingerprint": fingerprint(path)}
+
     with ThreadPoolExecutor(8) as ex:
-        list(progress("thumbnails", ex.map(lambda p: thumb(p, outdir), shown), len(shown)))
+        prepared = progress("thumbnails", ex.map(prepare, shown), len(shown))
+        extra = dict(zip(shown, prepared, strict=True))
     rejects = {
         kind: [r["path"] for g in groups if g["kind"] == kind for r in g["rejects"]] for kind in ("exact", "similar")
     }
@@ -411,7 +432,13 @@ def write_report(outdir, files, metrics, groups, poor, live):
                 "poor": poor,
                 "live": live,
                 "files": {
-                    p: {**metrics[p], "bytes": files[p], "capture_time": capture_time(p, metrics[p])} for p in files
+                    p: {
+                        **metrics[p],
+                        **extra.get(p, {}),
+                        "bytes": files[p],
+                        "capture_time": capture_time(p, metrics[p]),
+                    }
+                    for p in files
                 },
             },
             indent=1,

@@ -52,8 +52,10 @@ def test(tmp_path):
             assert "Add the folder to the command" in exits("--port", 1) and not ran
         app.main([str(photos), "--port", "1"])
         assert ran == ["scan", "review"] and app.start_folder() == photos
-        app.main([str(photos), "--port", "1", "--sort-by-year"])
-        assert ran[2:] == ["sort", "scan", "review"]
+        # what 0.6.0 left behind has to be read before anything is moved or scanned
+        with patch.object(app.review, "Review", lambda *a: ran.append("adopt")):
+            app.main([str(photos), "--port", "1", "--sort-by-year"])
+        assert ran[2:] == ["adopt", "sort", "scan", "review"]
 
 
 def test_launcher_line_endings():
