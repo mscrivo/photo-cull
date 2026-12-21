@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS choices (
     PRIMARY KEY (batch, item, path)
 );
 CREATE INDEX IF NOT EXISTS choices_kept ON choices (batch, item, fingerprint, kind) WHERE kept;  -- for kept()
-CREATE INDEX IF NOT EXISTS choices_path ON choices (path, fingerprint);  -- for put_back()
 """
 
 
@@ -49,9 +48,9 @@ class Database:
             db.executemany("INSERT OR REPLACE INTO choices VALUES (?, ?, ?, ?, ?, ?)", rows)
 
     def put_back(self, files):
-        """`files` are (path, fingerprint). Putting a file back is choosing to keep it."""
+        """`files` are (batch, path), from when they were removed. Putting a file back is choosing to keep it."""
         with self.connect() as db:
-            db.executemany("UPDATE choices SET kept = 1 WHERE path = ? AND fingerprint = ?", files)
+            db.executemany("UPDATE choices SET kept = 1 WHERE batch = ? AND path = ?", files)
 
     def forget_choices(self, batch):
         with self.connect() as db:

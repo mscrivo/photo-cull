@@ -204,8 +204,8 @@ class Review:
                 raise ValueError("That page is out of date. Reload it.")
             videos = {m["with"]: (m["to"], m["from"]) for m in self.in_quarantine() if "with" in m}
             res = self.shift([(now[p], p) for p in paths] + [videos[p] for p in paths if p in videos])
-            back = [p for p in paths if not os.path.exists(now[p])]
-            self.database.put_back([(p, fingerprint) for p in back if (fingerprint := cull.fingerprint(p))])
+            back = {now[p] for p in paths if not os.path.exists(now[p])}
+            self.database.put_back([(b["id"], m["from"]) for b in self.batches for m in b["moves"] if m["to"] in back])
             return res
 
     def waiting(self):
