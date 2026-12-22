@@ -14,11 +14,16 @@ mise run lint    # the quick checks: Ruff, ty, ShellCheck, Biome, TypeScript, ma
 mise run check   # everything CI runs: the quick checks and the tests
 mise run fix     # format, and fix what can be fixed automatically
 mise run test -k browser   # only some of the tests
+mise run coverage   # the tests, and which Python lines they don't reach
 ```
 
 The Python files in `src/` do the work; the review page is in `src/web/` (a [Jinja](https://jinja.palletsprojects.com) template, CSS and
 JavaScript, with no build step: TypeScript only checks the types written in comments). pnpm installs only those checkers.
-Two tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium elsewhere.
+
+CI also puts the coverage in the summary of each run. After a push to `main`, it saves the number for the badge in the README
+to the `badges` branch. The JavaScript is not measured, and there is no minimum to reach.
+
+Some tests click through the review page and the Google Photos panel, in Microsoft Edge on Windows and Chromium elsewhere.
 
 `src/cull.py` scans and writes the report, and changes no files. `src/review.py` serves the review page and moves the ticked
 files to the quarantine. The cutoffs for blur, darkness and similarity are at the top of `src/cull.py`. To sort files into

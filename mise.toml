@@ -32,6 +32,11 @@ description = "Run the tests, or some of them: mise run test -k browser"
 depends = ["browser"]
 run = "uv run --locked --group test pytest -q"
 
+[tasks.coverage]
+description = "Run the tests and list the Python lines that they don't reach"
+depends = ["browser"]
+run = ["uv run --locked --group test coverage run -m pytest -q", "uv run --locked --group test coverage combine --quiet", "uv run --locked --group test coverage report"]
+
 [tasks.browser]
 hide = true
 # the tests use Edge on Windows
