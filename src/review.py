@@ -123,7 +123,7 @@ def alike(a: np.ndarray, b: np.ndarray, shift: int = 3) -> float:
 
 
 def open_file(path: str) -> None:
-    """Show a file in the program the user has chosen for its type."""
+    """Show a file in the program the user has chosen for its type, or a folder in the file manager."""
     if sys.platform == "win32":
         os.startfile(path)
     else:
@@ -151,6 +151,10 @@ def sync_note(quarantine: Path) -> str:
 
 class NothingLeft(ValueError):
     """The move would leave no copy of some photos, so the user has to confirm it."""
+
+
+def readable_size(size: int) -> str:
+    return f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{size / 1e6:.1f} MB"
 
 
 def item_key(kind: str, paths: list[str]) -> str:
@@ -209,6 +213,7 @@ class Review:
         )
 
     def save(self) -> None:
+        self.quarantine.mkdir(parents=True, exist_ok=True)  # the user may have deleted it to free up space
         cull.write_safely(self.log, json.dumps(self.batches, indent=1))
 
     def signature(self, path: str) -> np.ndarray | None:
@@ -342,10 +347,8 @@ class Review:
             if not self.batches:
                 return {"moved": 0, "failed": []}
             b = self.batches[-1]
-            # files still at their original place were never moved, so there is nothing to restore
-            res = self.shift(
-                [(m["to"], m["from"]) for m in b["moves"] if os.path.exists(m["to"]) or not os.path.exists(m["from"])]
-            )
+            # the others were never moved, or have been deleted from the quarantine since: nothing to restore
+            res = self.shift([(m["to"], m["from"]) for m in b["moves"] if os.path.exists(m["to"])])
             if not res["failed"]:
                 self.database.forget_choices(b["id"])
                 self.batches.pop()
@@ -404,7 +407,8 @@ class Review:
             {"key": "", "figures": [self.figure(p, reasons.get(p, "removed"))]}
             for p in removed[(n - 1) * SKIM : n * SKIM]
         ]
-        return {"groups": groups, "page_no": n, "pages": pages, "last_page": False, "undo": None}
+        space = readable_size(sum(os.path.getsize(m["to"]) for m in self.in_quarantine()))
+        return {"groups": groups, "page_no": n, "pages": pages, "last_page": False, "undo": None, "space": space}
 
     def better_shots(self, paths: Iterable[str]) -> dict[str, Better]:
         """-> {photo: better(photo)}, with thumbnails made for the shots found. Videos are left out."""
@@ -588,6 +592,11 @@ def serve(review: Review, port: int) -> ThreadingHTTPServer:
                     return self.reply(200, review.undo())
                 if self.path == "/restore":
                     return self.reply(200, review.restore(b["ticked"]))
+                if self.path == "/open-quarantine":
+                    # deleting is left to the user: Windows can skip its Recycle Bin without saying so
+                    review.quarantine.mkdir(parents=True, exist_ok=True)
+                    open_file(str(review.quarantine))
+                    return self.reply(200, {})
                 if self.path == "/open" and digest(b["path"]) in review.ids:
                     open_file(review.locate(b["path"]))
                     return self.reply(200, {})

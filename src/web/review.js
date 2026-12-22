@@ -139,13 +139,20 @@ document.getElementById('untick')?.addEventListener('click', () => {
   refresh();
 });
 document.getElementById('undo')?.addEventListener('click', () => act('/undo', {}));
+
+/**
+ * Opens something outside the browser.
+ * @param {string} url
+ * @param {object} body
+ */
+const openOutside = (url, body) =>
+  post(url, body).catch((error) => {
+    message.textContent = error.message;
+  });
 for (const button of $('.open')) {
-  button.addEventListener('click', () =>
-    post('/open', { path: button.dataset.path }).catch((error) => {
-      message.textContent = error.message;
-    }),
-  );
+  button.addEventListener('click', () => openOutside('/open', { path: button.dataset.path }));
 }
+document.getElementById('open-quarantine')?.addEventListener('click', () => openOutside('/open-quarantine', {}));
 
 // --- the full-screen viewer
 

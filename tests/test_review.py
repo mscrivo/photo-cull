@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import sys
 import threading
 import urllib.error
@@ -15,7 +16,7 @@ from PIL import ImageFilter
 from playwright.sync_api import expect
 
 import cull
-from review import NothingLeft, Review, digest, serve, sync_note
+from review import NothingLeft, Review, digest, readable_size, serve, sync_note
 from test_cull import scene
 
 
@@ -144,6 +145,40 @@ def test_undo_never_overwrites(library):
     assert r.undo()["failed"] and s1.read_bytes() == b"new file" and len(r.batches) == 1
     s1.unlink()
     assert r.undo()["moved"] == 1 and library.everything() == library.before
+
+
+def test_undo_after_emptying_the_quarantine(library):
+    """Files that are gone must not stand in the way of undoing earlier pages."""
+    r, P, key = library.review(), library.paths, library.key
+    r.move([key["similar"]], [P["s1"]])
+    r.move([key["exact"]], [P["a2"]])
+    Path(r.quarantined()[P["a2"]]).unlink()
+    assert r.undo() == {"moved": 0, "failed": []} and not Path(P["a2"]).exists()
+    assert r.undo() == {"moved": 1, "failed": []} and Path(P["s1"]).exists() and not r.batches
+
+
+def test_quarantine_folder_deleted(library):
+    """The simplest way to empty it. photo-cull may be open at the time."""
+    r, P, key = library.review(), library.paths, library.key
+    r.move([key["similar"]], [P["s1"]])
+    shutil.rmtree(library.folder / "q")
+    assert "The quarantine is empty." in r.page("quarantine", "t")
+    assert r.move([key["exact"]], [P["a2"]]) == {"moved": 1, "failed": []}
+    assert list(r.quarantined()) == [P["a2"]] and r.undo()["moved"] == 1
+
+
+def test_open_quarantine(library):
+    r, a2 = library.review(), library.paths["a2"]
+    assert "Open quarantine folder" not in r.page("quarantine", "t"), "there is nothing to delete"
+    r.move([library.key["exact"]], [a2])
+    page = r.page("quarantine", "t")
+    assert "Open quarantine folder" in page and "take up 0.0 MB" in page
+    with serving(r) as base, patch("review.open_file") as opened:
+        assert status(base + "/open-quarantine", b"{}") == 403 and not opened.called
+        (token,) = re.findall(r'data-token="([^"]+)"', get(base + "/").decode())
+        assert status(base + "/open-quarantine", b"{}", **{"X-Token": token}) == 200
+    opened.assert_called_once_with(str(library.folder / "q"))
+    assert readable_size(1_440_000_000) == "1.4 GB" and readable_size(212_300_000) == "212.3 MB"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="other systems can move a file that is in use")
@@ -373,6 +408,9 @@ def test_in_browser(tmp_path, browser):
 
         page.get_by_role("link", name="Quarantine (2)").click()
         expect(go).to_be_disabled()
+        with patch("review.open_file") as opened, page.expect_response("**/open-quarantine"):
+            page.get_by_role("button", name="Open quarantine folder").click()
+        opened.assert_called_once_with(str(t / "q"))
         page.locator("figure", has_text="b.jpg").locator("img").click()
         expect(go).to_have_text("Put back 1 file")
         go.click()
