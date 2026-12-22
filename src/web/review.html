@@ -11,29 +11,28 @@
   <link rel="stylesheet" href="/web/review.css">
 </head>
 <body data-kind="{{ kind }}" data-token="{{ token }}" data-last-page="{{ 'yes' if last_page }}">
+  <header>
   <h1>Photo review <small>photo-cull {{ version }}</small></h1>
   <nav>
     {% for tab in tabs %}
     <a href="/?s={{ tab.kind }}"{% if tab.kind == kind %} aria-current="page"{% endif %}>{{ tab.title }} ({{ tab.count }})</a>
     {% endfor %}
   </nav>
+  </header>
 
+  <div id="intro">
   {% if kind == "quarantine" %}
-  <p>Everything you removed, most recent first. Click a picture to pick it, then put it back where it came from.
-    Nothing else here changes. The files are in {{ folder }}.</p>
+  <p>Everything you removed, most recent first. Click a picture to pick it, then put it back where it came from.</p>
   {% else %}
   <p>Click a picture to switch it between <b class="keep">keep</b> and <b class="remove">remove</b>.
-    The button below handles this page only, then shows the next one. Removed files go to {{ folder }}.
-    If your photos sync to a cloud service such as Dropbox or OneDrive, they are removed there too.
-    {%- if kind == "poor" %} Photos start ticked only if a sharper shot of the same scene, shown beside them, is staying. Videos never start ticked.{% endif %}</p>
+    {% if kind == "poor" %}A photo starts ticked only if a sharper shot of the same scene, shown beside it, is staying. Videos never start ticked.{% endif %}</p>
+  <p class="quiet">Removed files go to quarantine. If your photos sync to Dropbox, OneDrive or similar, they are removed there too.</p>
   {% if settled %}
-  <p>{{ settled }} more {{ "is" if settled == 1 else "are" }} not shown, because you decided on {{ "it" if settled == 1 else "them" }} in an earlier review.</p>
+  <p class="quiet">{{ settled }} more {{ "is" if settled == 1 else "are" }} not shown, because you decided on {{ "it" if settled == 1 else "them" }} in an earlier review.</p>
   {% endif %}
   {% endif %}
-
-  {% if sync_note %}
-  <p>{{ sync_note }}</p>
-  {% endif %}
+  <p class="quiet">The quarantine is in <span class="path">{{ folder }}</span>. {{ sync_note }}</p>
+  </div>
 
   <main>
     {% for group in groups %}
@@ -41,15 +40,22 @@
       {% for f in group.figures %}
       <figure{% if f.stays %} class="stays"{% endif %} data-id="{{ f.id }}" data-video="{{ 'yes' if f.video }}" data-info="{{ f.info }}">
         {% if f.stays %}
-        <img loading="lazy" src="/thumbs/{{ f.id }}.jpg" alt="">
-        {{ details(f) }}
+        <div class="frame">
+          <img loading="lazy" src="/thumbs/{{ f.id }}.jpg" alt="">
+          <span class="state">Stays</span>
+        </div>
+        <div class="details">{{ details(f) }}</div>
         {% else %}
-        <label>
+        <label class="frame">
           {% if f.thumb %}<img loading="lazy" src="/thumbs/{{ f.id }}.jpg" alt="">{% else %}<div class="no-preview">No preview</div>{% endif %}
-          <input type="checkbox" autocomplete="off" data-path="{{ f.path }}" aria-label="{{ action }} {{ f.name }}"{% if f.ticked %} checked{% endif %}> {{ action }}
-        </label><br>
-        {{ details(f) }}<br>
-        {{ f.size }} <button class="open" data-path="{{ f.path }}" aria-label="Open {{ f.name }}">Open</button>
+          <span class="state">
+            <input type="checkbox" autocomplete="off" data-path="{{ f.path }}" aria-label="{{ action }} {{ f.name }}"{% if f.ticked %} checked{% endif %}>
+            <span class="off">{{ "Leave" if kind == "quarantine" else "Keep" }}</span><span class="on">{{ action }}</span>
+          </span>
+        </label>
+        <div class="details">{{ details(f) }}<br>
+        {{ f.size }}</div>
+        <button class="open" data-path="{{ f.path }}" aria-label="Open {{ f.name }}">Open</button>
         {% endif %}
       </figure>
       {% endfor %}
@@ -74,7 +80,7 @@
     </span>
     {% if groups %}
     <button id="untick">Untick all</button>
-    <button id="go"></button>
+    <button id="go" class="primary"></button>
     {% endif %}
     {% if undo is not none %}
     <button id="undo">Undo last page ({{ undo }} removed)</button>

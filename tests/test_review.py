@@ -331,6 +331,7 @@ def test_in_browser(tmp_path, browser):
 
         page.goto(f"{base}/?s=exact")
         expect(go).to_have_text("Remove 1 file and finish")
+        expect(page.locator(".state")).to_have_text(["Keep", "Remove"], use_inner_text=True)
         page.locator("figure img").first.click()
         expect(page.get_by_role("checkbox", name="Remove a.jpg", exact=True)).to_be_checked()  # for screen readers
         expect(page.get_by_role("button", name="Open a.jpg", exact=True)).to_be_visible()
