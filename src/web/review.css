@@ -72,6 +72,11 @@ nav a[aria-current] {
   color: var(--quiet);
 }
 
+#open-quarantine {
+  padding: 2px 10px;
+  margin-left: 4px;
+}
+
 .path {
   overflow-wrap: anywhere;
 }

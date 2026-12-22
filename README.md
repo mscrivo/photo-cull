@@ -109,12 +109,13 @@ which shows everything you removed so far.
 
 ### Free up the space
 
-Photos in quarantine still take up space. Once you're sure that you won't miss them, empty the `photo-cull-quarantine`
-folder in your `Documents` folder. photo-cull leaves that part to you.
+Photos in quarantine still take up space, and the **Quarantine** tab shows how much. Once you're sure that you won't miss
+them, click **Open quarantine folder** on that tab and delete what is in it. photo-cull leaves that part to you.
+
+The folder is called `photo-cull-quarantine` and is in your `Documents` folder:
 
 - On Windows, OneDrive may have its own `Documents` folder, and the quarantine isn't in that one. To find it, paste
-  `%USERPROFILE%\Documents` into the address bar of File Explorer and press Enter. The **Quarantine** tab also shows where
-  it is.
+  `%USERPROFILE%\Documents` into the address bar of File Explorer and press Enter.
 - On a Mac, iCloud may sync your `Documents` folder. If it does, the photos also take up space in iCloud until you empty
   the quarantine.
 

@@ -31,6 +31,10 @@
   <p class="quiet">{{ settled }} more {{ "is" if settled == 1 else "are" }} not shown, because you decided on {{ "it" if settled == 1 else "them" }} in an earlier review.</p>
   {% endif %}
   {% endif %}
+  {% if kind == "quarantine" and groups %}
+  <p class="quiet">These files still take up {{ space }}. To free it up, open the folder and delete what is in it. You can't put files back after that.
+    <button id="open-quarantine">Open quarantine folder</button></p>
+  {% endif %}
   <p class="quiet">The quarantine is in <span class="path">{{ folder }}</span>. {{ sync_note }}</p>
   </div>
 
