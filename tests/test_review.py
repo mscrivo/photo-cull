@@ -39,114 +39,187 @@ def serving(review):
         server.server_close()
 
 
-def test(tmp_path):
-    t = tmp_path.resolve()
-    src = t / "in"
-    src.mkdir()
-    P = {}
-    for n in ("a", "a2", "s1", "s2", "bad"):
-        p = src / f"{n}.jpg"
-        p.write_bytes(n.encode() * 10)
-        P[n] = str(p)
+class Library:
+    """Two identical files, two similar ones and a blurry one, with a report about them."""
 
-    def everything():
-        return {p.name: p.read_bytes() for p in src.iterdir()}
+    def __init__(self, folder):
+        self.folder, self.src = folder, folder / "in"
+        self.src.mkdir()
+        self.paths = {n: str(self.src / f"{n}.jpg") for n in ("a", "a2", "s1", "s2", "bad")}
+        for n, p in self.paths.items():
+            Path(p).write_bytes(n.encode() * 10)
+        self.before = self.everything()
+        P = self.paths
+        exact = {"kind": "exact", "keep": P["a"], "rejects": [{"path": P["a2"], "why": "identical file"}]}
+        unsure = {"path": P["s2"], "why": "similar shot", "unsure": True}
+        self.similar = {"kind": "similar", "keep": P["s1"], "rejects": [unsure]}
+        self.metrics = {p: {"w": 1, "h": 1} for p in P.values()}
+        self.report([exact, self.similar])
+        self.key = {i["kind"]: i["key"] for i in self.review().items}
 
-    before = everything()
-    exact = {"kind": "exact", "keep": P["a"], "rejects": [{"path": P["a2"], "why": "identical file"}]}
-    unsure = {"path": P["s2"], "why": "similar shot", "unsure": True}
-    similar = {"kind": "similar", "keep": P["s1"], "rejects": [unsure]}
-    metrics = {p: {"w": 1, "h": 1} for p in P.values()}
-    save_report(t / "rep", metrics, [exact, similar], {P["bad"]: ["blurry"]})
+    def report(self, groups):
+        save_report(self.folder / "rep", self.metrics, groups, {self.paths["bad"]: ["blurry"]})
 
-    def new():
-        return Review(t / "rep", t / "q")
+    def review(self):
+        """What photo-cull does when it starts."""
+        return Review(self.folder / "rep", self.folder / "q")
 
-    r = new()
-    key = {i["kind"]: i["key"] for i in r.items}
+    def everything(self):
+        return {p.name: p.read_bytes() for p in self.src.iterdir()}
 
-    assert r.page("exact", "t").count(" checked>") == 1 and r.page("similar", "t").count(" checked>") == 0
+
+@pytest.fixture
+def library(tmp_path):
+    return Library(tmp_path.resolve())
+
+
+def test_suggestions(library):
+    r = library.review()
+    assert r.page("exact", "t").count(" checked>") == 1
+    assert r.page("similar", "t").count(" checked>") == 0, "ticked one that it is unsure of"
+
+
+def test_refusals_change_nothing(library):
+    r, P, key = library.review(), library.paths, library.key
     with pytest.raises(NothingLeft):
         r.move([key["exact"]], [P["a"], P["a2"]])
     with pytest.raises(ValueError, match="out of date"):  # not on that page
         r.move([key["exact"]], [P["bad"]])
-    assert everything() == before and not r.batches
+    with pytest.raises(ValueError, match="out of date"):  # not in quarantine
+        r.restore([P["bad"]])
+    Path(P["bad"]).write_bytes(b"edited since scan")
+    with pytest.raises(ValueError, match="changed since the scan"):
+        r.move([key["poor"]], [P["bad"]])
+    assert library.everything() == {**library.before, "bad.jpg": b"edited since scan"} and not r.batches
 
-    assert r.move([key["exact"]], [P["a"], P["a2"]], True)["moved"] == 2 and r.undo()["moved"] == 2
-    assert everything() == before and not r.batches
+
+def test_move_and_undo(library):
+    r, P, key = library.review(), library.paths, library.key
     assert r.move([key["exact"]], [P["a2"]]) == {"moved": 1, "failed": []}
     assert not Path(P["a2"]).exists() and not r.pending("exact")
-    assert r.move([key["similar"]], [P["s1"]])["moved"] == 1  # user preferred the other shot
-    assert "Last page</" not in r.page("poor", "t") and "Last page (1 left)" in r.page("poor", "t")
+    assert r.undo()["moved"] == 1 and r.pending("exact")
+    assert r.move([key["exact"]], [P["a"], P["a2"]], True)["moved"] == 2  # all of them, once confirmed
+    assert r.undo()["moved"] == 2 and r.undo() == {"moved": 0, "failed": []}
+    assert library.everything() == library.before and not r.batches
+
+
+def test_last_page(library):
+    page = library.review().page("poor", "t")
+    assert "Last page</" not in page and "Last page (1 left)" in page
+
+
+def test_quarantine_tab(library):
+    r, P, key = library.review(), library.paths, library.key
+    r.move([key["exact"]], [P["a2"]])
+    r.move([key["similar"]], [P["s1"]])  # user preferred the other shot
     assert list(r.quarantined()) == [P["s1"], P["a2"]], "most recent first"
     with patch("review.SKIM", 1):
         newest, oldest = r.page("quarantine", "t"), r.page("quarantine", "t", 2)
     assert "s1.jpg" in newest and "n=2" in newest and "Newer" not in newest
     assert "a2.jpg" in oldest and "n=1" in oldest and "Older" not in oldest
-    with pytest.raises(ValueError, match="out of date"):  # not in quarantine
-        r.restore([P["bad"]])
+
+
+def test_put_back(library):
+    r, P, key = library.review(), library.paths, library.key
+    r.move([key["exact"]], [P["a2"]])
+    r.move([key["similar"]], [P["s1"]])
     assert r.restore([P["a2"]]) == {"moved": 1, "failed": []} and Path(P["a2"]).exists()
     assert not r.pending("exact"), "a restored file was suggested again"
     assert list(r.quarantined()) == [P["s1"]]
     assert r.page("quarantine", "t").count("data-path=") == 2  # checkbox + Open
-    r = new()  # progress survives a restart
-    assert not r.pending("similar") and len(r.pending("poor")) == 1
-    Path(P["s1"]).write_bytes(b"new file")  # undo must not overwrite
-    assert r.undo()["failed"] and Path(P["s1"]).read_bytes() == b"new file" and len(r.batches) == 2
-    Path(P["s1"]).unlink()
     assert r.undo()["moved"] == 1 and r.undo() == {"moved": 0, "failed": []}  # a2 was already put back
-    assert everything() == before and r.pending("exact") and r.pending("similar")
+    assert library.everything() == library.before and r.pending("exact") and r.pending("similar")
 
-    Path(P["bad"]).write_bytes(b"edited since scan")
-    with pytest.raises(ValueError, match="changed since the scan"):
-        r.move([key["poor"]], [P["bad"]])
-    Path(P["bad"]).write_bytes(before["bad.jpg"])
 
-    if sys.platform == "win32":  # other systems can move a file that is in use
-        with open(P["a2"], "rb"):  # open elsewhere: must fail cleanly, leaving no stray copy
-            res = r.move([key["exact"]], [P["a2"]])
-        assert res["moved"] == 0 and res["failed"] and everything() == before
-        assert not list((t / "q").rglob("*.jpg")) and r.undo() == {"moved": 0, "failed": []}
+def test_progress_survives_a_restart(library):
+    library.review().move([library.key["similar"]], [library.paths["s1"]])
+    r = library.review()
+    assert not r.pending("similar") and len(r.pending("poor")) == 1
 
-    thumb = cull.thumb_path(P["a"], t / "rep")
+
+def test_undo_never_overwrites(library):
+    r, s1 = library.review(), Path(library.paths["s1"])
+    r.move([library.key["similar"]], [str(s1)])
+    s1.write_bytes(b"new file")
+    assert r.undo()["failed"] and s1.read_bytes() == b"new file" and len(r.batches) == 1
+    s1.unlink()
+    assert r.undo()["moved"] == 1 and library.everything() == library.before
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="other systems can move a file that is in use")
+def test_file_in_use(library):
+    r, a2 = library.review(), library.paths["a2"]
+    with open(a2, "rb"):  # open elsewhere: must fail cleanly, leaving no stray copy
+        res = r.move([library.key["exact"]], [a2])
+    assert res["moved"] == 0 and res["failed"] and library.everything() == library.before
+    assert not list((library.folder / "q").rglob("*.jpg")) and r.undo() == {"moved": 0, "failed": []}
+
+
+def get(url):
+    return urllib.request.urlopen(url).read()
+
+
+def status(url, data=None, **headers):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data, headers)) as res:
+            return res.status
+    except urllib.error.HTTPError as e:
+        e.close()
+        return e.code
+
+
+def test_serves_pages_and_pictures(library):
+    P = library.paths
+    thumb = cull.thumb_path(P["a"], library.folder / "rep")
     thumb.parent.mkdir()
     thumb.write_bytes(b"small")
+    with serving(library.review()) as base:
+        assert status(base + "/") == status(base + "/?s=poor") == status(base + "/web/review.js") == 200
+        assert status(base + "/?s=quarantine&n=5") == status(base + "/?s=quarantine&n=x") == 200
+        assert get(f"{base}/full/{digest(P['a'])}") == library.before["a.jpg"]
+        assert get(f"{base}/thumbs/{thumb.name}") == b"small"
+        assert status(f"{base}/thumbs/{digest(P['a2'])}.jpg") == 404
+
+
+def test_pictures_in_quarantine(library):
+    """They still show, also after a scan that no longer lists them."""
+    r, a2 = library.review(), library.paths["a2"]
+    r.move([library.key["exact"]], [a2])
     with serving(r) as base:
+        assert get(f"{base}/full/{digest(a2)}") == library.before["a2.jpg"]
+    del library.metrics[a2]
+    library.report([library.similar])
+    r = library.review()
+    assert "a2.jpg" in r.page("quarantine", "t", 99)
+    with serving(r) as base:
+        assert get(f"{base}/full/{digest(a2)}") == library.before["a2.jpg"]
 
-        def get(path):
-            return urllib.request.urlopen(base + path).read()
 
-        def status(path, data=None, **headers):
-            try:
-                return urllib.request.urlopen(urllib.request.Request(base + path, data, headers)).status
-            except urllib.error.HTTPError as e:
-                e.close()
-                return e.code
+def test_serves_nothing_else(library):
+    with serving(library.review()) as base:
+        assert status(base + "/full/nope") == status(base + "/full/") == 404
+        assert status(base + "/thumbs/..%2freport.json") == status(base + "/thumbs/../report.json") == 404
+        assert status(base + "/web/../review.py") == status(base + "/web/review.html") == 404
 
-        assert status("/") == 200 and status("/?s=poor") == 200
-        assert get("/full/" + digest(P["a"])) == before["a.jpg"]
-        assert get(f"/thumbs/{thumb.name}") == b"small" and status(f"/thumbs/{digest(P['a2'])}.jpg") == 404
-        # pictures still show once quarantined, also after a scan that no longer lists them
-        r.move([key["exact"]], [P["a2"]])
-        assert get("/full/" + digest(P["a2"])) == before["a2.jpg"]
-        del metrics[P["a2"]]
-        save_report(t / "rep", metrics, [similar], {P["bad"]: ["blurry"]})
-        assert "a2.jpg" in new().page("quarantine", "t", 99)
-        assert status("/?s=quarantine&n=5") == status("/?s=quarantine&n=x") == 200
-        assert status("/full/nope") == status("/full/") == 404
-        assert status("/full/" + digest(P["a"]), Host="evil.example") == 403
-        assert status("/", Host="evil.example") == 403
-        with patch("review.open_file") as opened:
-            ask = json.dumps({"path": P["a2"]}).encode()
-            (token,) = re.findall(r'data-token="([^"]+)"', get("/").decode())
-            assert status("/open", ask) == 403 and not opened.called
-            assert status("/open", ask, **{"X-Token": token}) == 200
-        opened.assert_called_once_with(r.quarantined()[P["a2"]])  # where it is now
-        assert status("/move", b"{}") == 403, "accepted a POST without the token"
-        assert status("/thumbs/..%2freport.json") == status("/thumbs/../report.json") == 404
-        assert status("/web/review.js") == 200 and status("/web/../review.py") == status("/web/review.html") == 404
-        with pytest.raises(OSError):  # two copies must not share a port
-            serve(r, int(base.rsplit(":", 1)[1]))
+
+def test_other_websites_are_refused(library):
+    r, a2 = library.review(), library.paths["a2"]
+    r.move([library.key["exact"]], [a2])
+    ask = json.dumps({"path": a2}).encode()
+    with serving(r) as base, patch("review.open_file") as opened:
+        assert status(f"{base}/full/{digest(library.paths['a'])}", Host="evil.example") == 403
+        assert status(base + "/", Host="evil.example") == 403
+        assert status(base + "/move", b"{}") == 403, "accepted a POST without the token"
+        assert status(base + "/open", ask) == 403 and not opened.called
+        (token,) = re.findall(r'data-token="([^"]+)"', get(base + "/").decode())
+        assert status(base + "/open", ask, **{"X-Token": token}) == 200
+    opened.assert_called_once_with(r.quarantined()[a2])  # where it is now
+
+
+def test_two_copies_cannot_share_a_port(library):
+    r = library.review()
+    with serving(r) as base, pytest.raises(OSError):
+        serve(r, int(base.rsplit(":", 1)[1]))
 
 
 def test_live_photo(tmp_path):

@@ -38,8 +38,11 @@ def grouped(report, kind, name):
     return [(name(g["keep"]), [name(r["path"]) for r in g["rejects"]]) for g in report["groups"] if g["kind"] == kind]
 
 
-def test(tmp_path):
-    d, out = tmp_path.resolve() / "in", tmp_path.resolve() / "out"
+@pytest.fixture(scope="module")
+def scanned(tmp_path_factory):
+    """One scan of a bit of everything. -> its report, a function that shortens the paths in it, and the folder"""
+    t = tmp_path_factory.mktemp("scanned").resolve()
+    d, out = t / "in", t / "out"
     (d / "album").mkdir(parents=True)
     a, b = scene(1), scene(2)
     a.save(d / "a.jpg", quality=95)
@@ -62,20 +65,56 @@ def test(tmp_path):
     library.mkdir(parents=True)
     shutil.copy2(d / "a.jpg", library / "a.jpg")  # Apple Photos looks after its own files
     (d / "._a.jpg").write_bytes(b"Mac OS X")  # what a Mac leaves beside a.jpg on some drives
-    before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}
 
+    def state():
+        return {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}
+
+    before = state()
     r, name = scan(d, out)
+    assert before == state(), "scan changed the input"
+    return r, name, d
+
+
+@pytest.fixture
+def poor(scanned):
+    r, name, _ = scanned
+    return {name(p): w for p, w in r["poor"].items()}
+
+
+def test_skips_what_others_look_after(scanned):
+    r, name, _ = scanned
     assert not {"._a.jpg", "Photos Library.photoslibrary/originals/a.jpg"} & {name(p) for p in r["files"]}
-    poor = {name(p): w for p, w in r["poor"].items()}
-    exact, similar = grouped(r, "exact", name), grouped(r, "similar", name)
-    assert exact == [("album/a.jpg", ["a.jpg"])], exact
-    assert ("album/a.jpg", ["a_small.jpg"]) in similar, similar
+
+
+def test_identical_files(scanned):
+    r, name, _ = scanned
+    assert grouped(r, "exact", name) == [("album/a.jpg", ["a.jpg"])]
+
+
+def test_smaller_copy(scanned):
+    r, name, _ = scanned
+    assert ("album/a.jpg", ["a_small.jpg"]) in grouped(r, "similar", name)
+
+
+def test_poor_photos(poor):
     assert poor["blurry.jpg"] == ["blurry"] and poor["dark.jpg"] == ["very dark"], poor
-    assert poor["broken.jpg"] == poor["broken.mp4"] == ["damaged or unreadable"], poor
+
+
+def test_poor_videos(poor):
     assert poor["black.mp4"] == ["mostly black"] and poor["short.mp4"][0].startswith("very short"), poor
     assert "frozen picture" in poor["frozen.mp4"], poor
+
+
+def test_damaged_files(poor):
+    assert poor["broken.jpg"] == poor["broken.mp4"] == ["damaged or unreadable"], poor
+
+
+def test_good_files_are_not_poor(poor):
     assert not {"fine.jpg", "bokeh.jpg", "ok.mp4", "album/a.jpg"} & set(poor), poor
-    assert before == {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in d.rglob("*")}, "scan changed the input"
+
+
+def test_report_must_be_elsewhere(scanned):
+    _, _, d = scanned
     with pytest.raises(SystemExit, match="must be outside"):
         cull.main([str(d), "-o", str(d / "out")])
 
