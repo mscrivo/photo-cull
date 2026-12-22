@@ -84,7 +84,8 @@ The free tools are [uv](https://docs.astral.sh/uv/), which sets up a private cop
 3. Your web browser then opens the review page. Keep the photo-cull window open until you're done.
 4. Look at each group of photos. The ones that photo-cull suggests removing are already ticked. Click a picture to switch
    it between keep and remove.
-5. Click the button at the bottom of the page to send the ticked photos to quarantine and see the next page.
+5. Click the button at the bottom of the page to send the ticked photos to quarantine and see the next page. Until you
+   do, you can look at the other tabs and come back: your ticks stay as you left them while photo-cull is open.
 
 On a Mac or Linux, you can also type `photo-cull FOLDER` in a terminal, with the path of your photo folder in place of
 `FOLDER`.
@@ -111,6 +112,12 @@ which shows everything you removed so far.
 Photos in quarantine still take up space. Once you're sure that you won't miss them, empty the `photo-cull-quarantine`
 folder in your `Documents` folder. photo-cull leaves that part to you.
 
+- On Windows, OneDrive may have its own `Documents` folder, and the quarantine isn't in that one. To find it, paste
+  `%USERPROFILE%\Documents` into the address bar of File Explorer and press Enter. The **Quarantine** tab also shows where
+  it is.
+- On a Mac, iCloud may sync your `Documents` folder. If it does, the photos also take up space in iCloud until you empty
+  the quarantine.
+
 ### What it can read
 
 photo-cull reads JPG, PNG, GIF, HEIC, MP4 and MOV files. The picture and video of a Live Photo stick together, whether
@@ -127,7 +134,8 @@ files or emptied the quarantine. It only asks you about:
 - Photos you have edited since, which count as new
 
 **Undo last page** also forgets what you chose on that page. To start over and be asked about everything again, close
-photo-cull and delete the file `photo-cull.db`. It is in the `photo-cull-report` folder in your `Documents` folder.
+photo-cull and delete the file `photo-cull.db`. It is in the `photo-cull-report` folder, next to the
+quarantine.
 
 ## Optional: sort loose files into year folders
 

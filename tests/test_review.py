@@ -15,7 +15,7 @@ from PIL import ImageFilter
 from playwright.sync_api import expect
 
 import cull
-from review import NothingLeft, Review, digest, serve
+from review import NothingLeft, Review, digest, serve, sync_note
 from test_cull import scene
 
 
@@ -259,6 +259,8 @@ def test_in_browser(tmp_path, browser):
         page.goto(f"{base}/?s=exact")
         expect(go).to_have_text("Remove 1 file and finish")
         page.locator("figure img").first.click()
+        expect(page.get_by_role("checkbox", name="Remove a.jpg", exact=True)).to_be_checked()  # for screen readers
+        expect(page.get_by_role("button", name="Open a.jpg", exact=True)).to_be_visible()
         expect(go).to_have_text("Remove 2 files and finish")
         page.once("dialog", lambda d: d.dismiss())  # "Remove every photo in them?"
         go.click()
@@ -302,3 +304,82 @@ def test_in_browser(tmp_path, browser):
         go.click()
         expect(page.locator("figure")).to_have_count(1)
         assert there() == (False, True) and not problems, problems
+
+
+def test_ticks_are_remembered(tmp_path, browser):
+    """Changed ticks survive leaving the page, until they are sent or photo-cull is started again."""
+    t = tmp_path.resolve()
+    src = t / "in"
+    src.mkdir()
+    a, b, c, d = paths = [str(src / f"{n}.jpg") for n in "abcd"]
+    for n, p in enumerate(paths):
+        scene(n).resize((40, 30)).save(p)
+    groups = [
+        {"kind": "exact", "keep": a, "rejects": [{"path": b, "why": "identical file"}]},
+        {"kind": "similar", "keep": c, "rejects": [{"path": d, "why": "similar shot"}]},
+    ]
+    save_report(t / "rep", {p: {"w": 40, "h": 30} for p in paths}, groups, {c: ["blurry"]})
+    page = browser.new_page()
+    page.set_default_timeout(10_000)
+    boxes, go = page.locator("main input"), page.locator("#go")
+
+    def ticks():
+        return boxes.evaluate_all("all => all.map((box) => box.checked)")
+
+    def tab(name):
+        page.get_by_role("link", name=name).click()
+        expect(page.locator("nav [aria-current]")).to_contain_text(name)
+
+    with serving(Review(t / "rep", t / "q")) as base:
+        page.goto(f"{base}/?s=similar")
+        assert ticks() == [False, True]
+        page.locator("#untick").click()
+        page.locator(".compare").click()
+        page.keyboard.press("1")  # ticks the keeper
+        page.keyboard.press("Escape")
+        assert ticks() == [True, False]
+        tab("Poor quality")
+        assert ticks() == [False], "the same photo on another tab was ticked too"
+        tab("Exact duplicates")
+        assert ticks() == [False, True]
+        go.click()
+        expect(page.locator("main")).to_have_text("Nothing left to review here.")
+        tab("Similar shots")
+        assert ticks() == [True, False], "sending another tab lost these"
+        page.locator("#undo").click()
+        expect(page.get_by_role("link", name="Exact duplicates (1)")).to_be_visible()
+        assert ticks() == [True, False], "undo lost these"
+        expect(go).to_have_text("Remove 1 file and finish")
+        go.click()
+        expect(page.locator("main")).to_have_text("Nothing left to review here.")
+        assert not Path(c).exists() and Path(d).exists()
+        page.locator("#undo").click()
+        expect(boxes).to_have_count(2)
+        assert ticks() == [False, True], "ticks that were sent came back"
+        page.locator("#untick").click()
+        page.reload()
+        assert ticks() == [False, False]
+        old = page.evaluate("sessionStorage.getItem('photo-cull-changed')")
+
+    with serving(Review(t / "rep", t / "q")) as base:  # started again: only the new suggestions count
+        page.goto(f"{base}/?s=similar")
+        page.evaluate("old => sessionStorage.setItem('photo-cull-changed', old)", old)
+        page.reload()
+        assert ticks() == [False, True]
+
+
+def test_sync_note(tmp_path):
+    home = tmp_path.resolve()
+    with patch.object(Path, "home", lambda: home):
+        for folder, service in {
+            "OneDrive - Work/Documents": "OneDrive",
+            "Dropbox (Personal)": "Dropbox",
+            "Library/CloudStorage/GoogleDrive-me/My Drive": "Google Drive",
+            "Library/Mobile Documents/com~apple~CloudDocs/Documents": "iCloud",
+        }.items():
+            assert f"sync to {service}," in sync_note(home / folder / "photo-cull-quarantine")
+        documents = home / "Documents" / "photo-cull-quarantine"
+        with patch("sys.platform", "win32"):
+            assert sync_note(documents) == ""
+        with patch("sys.platform", "darwin"):
+            assert sync_note(documents).startswith("If iCloud syncs") and sync_note(home / "Pictures") == ""

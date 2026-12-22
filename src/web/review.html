@@ -2,6 +2,7 @@
 {% macro details(f) -%}
   <b>{{ f.label }}</b><br>{{ f.place }}
 {%- endmacro %}
+{% set action = "Put back" if kind == "quarantine" else "Remove" %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -30,6 +31,10 @@
   {% endif %}
   {% endif %}
 
+  {% if sync_note %}
+  <p>{{ sync_note }}</p>
+  {% endif %}
+
   <main>
     {% for group in groups %}
     <div class="group" data-key="{{ group.key }}">
@@ -41,10 +46,10 @@
         {% else %}
         <label>
           {% if f.thumb %}<img loading="lazy" src="/thumbs/{{ f.id }}.jpg" alt="">{% else %}<div class="no-preview">No preview</div>{% endif %}
-          <input type="checkbox" data-path="{{ f.path }}"{% if f.ticked %} checked{% endif %}> {{ "Put back" if kind == "quarantine" else "Remove" }}
+          <input type="checkbox" autocomplete="off" data-path="{{ f.path }}" aria-label="{{ action }} {{ f.name }}"{% if f.ticked %} checked{% endif %}> {{ action }}
         </label><br>
         {{ details(f) }}<br>
-        {{ f.size }} <button class="open" data-path="{{ f.path }}">Open</button>
+        {{ f.size }} <button class="open" data-path="{{ f.path }}" aria-label="Open {{ f.name }}">Open</button>
         {% endif %}
       </figure>
       {% endfor %}

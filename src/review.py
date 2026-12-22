@@ -131,6 +131,24 @@ def open_file(path: str) -> None:
         subprocess.Popen([opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+# How the folders of cloud services start, as written by their apps
+SYNCED = {"onedrive": "OneDrive", "dropbox": "Dropbox", "google drive": "Google Drive", "googledrive": "Google Drive"}
+SYNCED |= {"mobile documents": "iCloud", "iclouddrive": "iCloud", "nextcloud": "Nextcloud"}
+
+
+def sync_note(quarantine: Path) -> str:
+    """What to tell someone whose quarantine syncs to a cloud service, where it goes on using space. Empty if it doesn't."""
+    still = "removed files keep using space there until you empty the quarantine."
+    for part in quarantine.parts:
+        for start, service in SYNCED.items():
+            if part.lower().startswith(start):
+                return f"This folder seems to sync to {service}, so {still}"
+    # there is no reliable way to ask a Mac whether it does this
+    if sys.platform == "darwin" and quarantine.is_relative_to(Path.home().resolve() / "Documents"):
+        return f"If iCloud syncs your Documents folder, {still}"
+    return ""
+
+
 class NothingLeft(ValueError):
     """The move would leave no copy of some photos, so the user has to confirm it."""
 
@@ -142,6 +160,7 @@ def item_key(kind: str, paths: list[str]) -> str:
 class Review:
     def __init__(self, report: AnyPath, quarantine: AnyPath) -> None:
         self.report, self.quarantine = Path(report).resolve(), Path(quarantine).resolve()
+        self.sync_note = sync_note(self.quarantine)
         data = json.loads((self.report / "report.json").read_text("utf-8"))
         self.files: dict[str, FileInfo] = data["files"]
         self.ids = {digest(p): p for p in self.files}
@@ -370,6 +389,7 @@ class Review:
             "ticked": ticked,
             "stays": stays,
             "size": size,
+            "name": p.name,
             "place": f"{p.parent.name}/{p.name}",
             "info": f"{label} | {p.name} | {size}",
             "video": ext(p) in cull.VIDEO,
@@ -442,7 +462,13 @@ class Review:
         else:
             data = self.review_page(kind, waiting[kind])
         return TEMPLATES.get_template("review.html").render(
-            kind=kind, token=token, tabs=tabs, folder=str(self.quarantine), version=VERSION, **data
+            kind=kind,
+            token=token,
+            tabs=tabs,
+            folder=str(self.quarantine),
+            sync_note=self.sync_note,
+            version=VERSION,
+            **data,
         )
 
 

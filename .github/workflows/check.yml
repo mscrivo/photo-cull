@@ -21,6 +21,29 @@ jobs:
           git archive --format=tar.gz --prefix=photo-cull/ -o "$RUNNER_TEMP/photo-cull.tar.gz" HEAD
           for _ in install update; do /bin/bash -s -- --yes --from "$RUNNER_TEMP/photo-cull.tar.gz" < install.sh; done
           ~/.local/bin/photo-cull --version
+      - name: The same on Windows, in the PowerShell that comes with it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $zip = "$env:RUNNER_TEMP\photo-cull.zip"
+          git archive --format=zip --prefix=photo-cull/ -o $zip HEAD
+          if ($LASTEXITCODE) { exit 1 }
+          # like "irm ... | iex", this runs the text of the script instead of the file
+          foreach ($time in 'install', 'update') { & ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Zip $zip }
+          foreach ($place in 'Programs', 'Desktop') {
+              $link = Join-Path ([Environment]::GetFolderPath($place)) 'photo-cull.lnk'
+              $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+              if (-not $target -or -not (Test-Path $target)) { throw "$link does not lead to photo-cull" }
+          }
       - uses: jdx/mise-action@v5 # installs the tools in mise.toml
+      - name: Start the installed photo-cull on Windows, with the tools from mise instead of winget
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $version = (Select-String pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $said = '' | & "$env:LOCALAPPDATA\Programs\photo-cull\photo-cull.cmd" --version | Out-String
+          Write-Host $said
+          if ($said -notmatch "(?m)^$([regex]::Escape($version))\s*$") { throw "It did not start as version $version" }
       # the Linux machines have no screen, which the folder picker needs
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} mise run check
