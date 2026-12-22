@@ -31,11 +31,51 @@ const inQuarantine = kind === 'quarantine';
 const message = byId('message');
 const go = $buttons('#go').at(0); // missing when there is nothing to show
 
+// --- remembering ticks that were changed but not sent yet, for when the page is left or reloaded
+
+const CHANGED = 'photo-cull-changed';
+
+/** @param {HTMLInputElement} box */
+const boxKey = (box) => [kind, box.closest('.group')?.getAttribute('data-key'), box.dataset.path].join('|');
+
+/** The changed ticks of all tabs, by boxKey. Those from an earlier run of photo-cull don't count. */
+function loadChanged() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHANGED) ?? '{}');
+    if (saved.token === token) return new Map(/** @type {[string, boolean][]} */ (saved.ticks));
+  } catch {} // the browser may not allow storage; then ticks last as long as the page
+  return new Map();
+}
+
+const changed = loadChanged();
+
+function saveChanged() {
+  try {
+    sessionStorage.setItem(CHANGED, JSON.stringify({ token, ticks: [...changed] }));
+  } catch {} // see loadChanged
+}
+
+function rememberTicks() {
+  for (const box of $inputs('main input')) {
+    if (box.checked === box.defaultChecked) changed.delete(boxKey(box));
+    else changed.set(boxKey(box), box.checked);
+  }
+  saveChanged();
+}
+
+function forgetTicks() {
+  for (const box of $inputs('main input')) changed.delete(boxKey(box));
+  saveChanged();
+}
+
+for (const box of $inputs('main input')) box.checked = changed.get(boxKey(box)) ?? box.checked;
+
 // --- ticking and the footer
 
 const ticked = () => $inputs('input:checked').map((box) => box.dataset.path);
 
 function refresh() {
+  rememberTicks();
   if (kind === 'exact' || kind === 'similar') {
     for (const group of $('.group')) group.classList.toggle('emptied', !$('input:not(:checked)', group).length);
   }
@@ -73,6 +113,7 @@ async function act(url, body) {
   try {
     const { moved, failed } = await post(url, body);
     if (failed.length) alert(`Moved ${moved}. Could not move:\n${failed.join('\n')}`);
+    if (url !== '/undo') forgetTicks(); // they were sent; an undo leaves this page's ticks waiting
     scrollTo(0, 0);
     location.reload();
   } catch (/** @type {any} */ error) {

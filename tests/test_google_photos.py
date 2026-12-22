@@ -10,7 +10,9 @@ from playwright.sync_api import expect
 from google_photos import to_trash
 
 
-def test(tmp_path):
+@pytest.fixture
+def quarantine(tmp_path):
+    """A quarantine beside a library, `lib`, that still has a copy of one of its files."""
     lib, q = tmp_path / "lib", tmp_path / "q"
     (lib / "2020").mkdir(parents=True)
     q.mkdir()
@@ -27,14 +29,23 @@ def test(tmp_path):
         moves.append({"from": "x", "to": str(q / n)})
     moves.append({"from": "x", "to": str(q / "put-back.jpg")})  # logged, but no longer in quarantine
     (q / "log.json").write_text(json.dumps([{"moves": moves}]), "utf-8")
+    return q
 
+
+def test_kept_copies_are_left_out(tmp_path, quarantine):
     def sha(b):
         return base64.b64encode(hashlib.sha1(b).digest()).decode()
 
-    assert to_trash(q, lib) == (sorted([sha(b"blur"), sha(b"video")]), 1)
+    assert to_trash(quarantine, tmp_path / "lib") == (sorted([sha(b"blur"), sha(b"video")]), 1)
+
+
+def test_empty_library(tmp_path, quarantine):
     (tmp_path / "empty").mkdir()
     with pytest.raises(SystemExit, match="No photos found"):
-        to_trash(q, tmp_path / "empty")
+        to_trash(quarantine, tmp_path / "empty")
+
+
+def test_script_template():
     js = (Path(__file__).parent.parent / "src" / "google_photos.js").read_text("utf-8")
     assert js.count("/*HASHES*/") == 1 and js.isascii()
 
