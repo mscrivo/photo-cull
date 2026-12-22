@@ -29,7 +29,9 @@ import numpy as np
 from PIL import ExifTags, Image, ImageOps
 from pillow_heif import register_heif_opener
 
-register_heif_opener()  # organize.py and review.py rely on this too, to open HEIC photos
+# organize.py and review.py rely on these two as well
+register_heif_opener()  # to open HEIC photos
+Image.MAX_IMAGE_PIXELS = 250_000_000  # Pillow refuses twice this. Its own limit is too low for 200-megapixel phones
 
 HEIC = {".heic", ".heif"}
 PHOTO = {".jpg", ".jpeg", ".png", ".gif"} | HEIC
@@ -45,9 +47,11 @@ BRIGHT_P5 = 235  # and blown out if even its dark parts (5th percentile) are abo
 BLACK_SHARE = 0.8  # a video is mostly black if this share of its frames is
 FROZEN_MOTION = 0.3  # a video is frozen if its frames differ by less than this
 LIVE_SECONDS = 5  # a .mov this short, named like the photo next to it, is the moving half of a Live Photo
+CZKAWKA_PIXELS = 100_000_000  # czkawka runs out of memory on photos not far above this, so it gets a preview instead
 SIMILARITY = 30  # czkawka max difference, 0-40; lower for stricter matches
 
 CACHE_VERSION = 1  # bump when the metrics below change
+SAVE_SECONDS = 20  # how often a scan saves what it measured, for when its window is closed halfway
 BLACK_LUMA = 24  # average brightness of a black video frame; part of the cached metrics
 
 FINGERPRINT_ENDS = 64 << 10  # how much of each end of a file its fingerprint reads
@@ -125,6 +129,13 @@ def fingerprint(path: AnyPath) -> str | None:
             return hashlib.sha1(b"%d|" % size + head + f.read()).hexdigest()
     except OSError:
         return None
+
+
+def write_safely(path: Path, text: str) -> None:
+    """Replace a file in one step, so that stopping halfway never leaves half a file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, "utf-8")
+    os.replace(tmp, path)
 
 
 def thumb_path(path: str, outdir: Path) -> Path:
@@ -288,7 +299,7 @@ def live_pairs(paths: Collection[str], metrics: Mapping[str, Metrics]) -> dict[s
 
 
 def preview(path: str, folder: Path) -> str | None:
-    """Small JPEG stand-in for a HEIC photo, which the czkawka CLI can't read. -> its path, or None if unreadable."""
+    """Small JPEG stand-in for a photo that the czkawka CLI can't read: HEIC, or very large. -> its path, or None if unreadable."""
     s = os.stat(path)
     dest = folder / (hashlib.sha1(f"{path}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".jpg")
     if not dest.exists():
@@ -328,7 +339,8 @@ def czkawka(
 
     def walk(node: Any) -> None:  # each mode nests its groups differently; a group is always a list of {path: ...}
         if isinstance(node, list) and node and all(isinstance(x, dict) and "path" in x for x in node):
-            groups.append([real[k] for x in node if (k := os.path.normcase(os.path.normpath(x["path"]))) in real])
+            found = (real[k] for x in node if (k := os.path.normcase(os.path.normpath(x["path"]))) in real)
+            groups.append(list(dict.fromkeys(found)))  # once each, also if czkawka read a photo and its stand-in
         elif isinstance(node, (list, dict)):
             for x in node.values() if isinstance(node, dict) else node:
                 walk(x)
@@ -512,25 +524,42 @@ def write_report(
     return summary
 
 
+def load_cache(file: Path) -> dict[str, Metrics]:
+    try:
+        cache = json.loads(file.read_text("utf-8"))
+    except (FileNotFoundError, ValueError):  # versions up to 0.7.1 could leave half a file: measure again
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
 def score(stats: Mapping[str, os.stat_result], cache_file: Path) -> dict[str, Metrics]:
-    """-> {path: metrics}, measuring only the files that are not in the cache yet."""
-    cache = json.loads(cache_file.read_text("utf-8")) if cache_file.exists() else {}
+    """-> {path: metrics}, measuring only the files that are not in the cache yet, or could not be read last time."""
+    cache = load_cache(cache_file)
     key = {p: f"{CACHE_VERSION}|{p}|{s.st_size}|{s.st_mtime_ns}" for p, s in stats.items()}
-    todo = [p for p in stats if key[p] not in cache]
+    todo = [p for p in stats if "error" in cache.get(key[p], {"error": ""})]
     photos = [p for p in todo if ext(p) in PHOTO]
     videos = [p for p in todo if ext(p) in VIDEO]
-    step(1, f"measuring quality. {len(stats)} files, {len(todo)} of them new or changed")
+    step(1, f"measuring quality. {len(stats)} files, {len(todo)} of them to measure")
+    saved = time.monotonic()
+
+    def add(path: str, m: Metrics) -> None:
+        nonlocal saved
+        cache[key[path]] = m
+        if time.monotonic() - saved > SAVE_SECONDS:
+            write_safely(cache_file, json.dumps(cache))
+            saved = time.monotonic()
+
     try:
         with ProcessPoolExecutor() as ex:
             for p, m in zip(
                 photos, progress("photos", ex.map(analyze_photo, photos, chunksize=8), len(photos)), strict=True
             ):
-                cache[key[p]] = m
+                add(p, m)
         with ThreadPoolExecutor(8) as ex:
             for p, m in zip(videos, progress("videos", ex.map(analyze_video, videos), len(videos)), strict=True):
-                cache[key[p]] = m
+                add(p, m)
     finally:  # keep finished work if interrupted
-        cache_file.write_text(json.dumps(cache), "utf-8")
+        write_safely(cache_file, json.dumps(cache))
     return {p: cache[key[p]] for p in stats}
 
 
@@ -539,7 +568,7 @@ def make_previews(photos: list[str], folder: Path) -> dict[str, str]:
     folder.mkdir(exist_ok=True)
     with ProcessPoolExecutor() as ex:
         made = ex.map(preview, photos, [folder] * len(photos), chunksize=8)
-        made = progress("HEIC photos prepared", made, len(photos))
+        made = progress("HEIC and very large photos prepared", made, len(photos))
         previews = {small: photo for photo, small in zip(photos, made, strict=True) if small}
     for old in folder.iterdir():  # of photos that have since moved, or from scanning another folder
         if str(old) not in previews:
@@ -572,10 +601,11 @@ def main(argv: list[str] | None = None) -> None:
     step(2, "finding identical files")
     exact = czkawka("dup", roots, files)
     step(3, "finding similar photos")
-    heic = [p for p in files if ext(p) in HEIC and "error" not in metrics[p]]
+    readable = {p: m for p in files if ext(p) in PHOTO and "error" not in (m := metrics[p])}
+    unfit = [p for p, m in readable.items() if ext(p) in HEIC or m["w"] * m["h"] > CZKAWKA_PIXELS]
     preview_dir = outdir / "heic-previews"
-    previews = make_previews(heic, preview_dir)
-    image_dirs = [*roots, preview_dir] if heic else roots
+    previews = make_previews(unfit, preview_dir)
+    image_dirs = [*roots, preview_dir] if unfit else roots
     # Triangle: the default Nearest filter misses resized copies of finely detailed photos
     similar = czkawka("image", image_dirs, files, "-z", "Triangle", "-s", str(SIMILARITY), aliases=previews)
     step(4, "finding similar videos")

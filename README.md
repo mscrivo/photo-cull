@@ -98,7 +98,8 @@ handy for finding the one where nobody blinked. The left and right arrow keys go
 1 to 9 switch a photo between keep and remove.
 
 If you remove every photo in a group, photo-cull asks you to confirm first. A photo of poor quality starts ticked only if
-a sharper shot of the same scene is staying, and that sharper shot is shown beside it.
+a sharper shot of the same scene is staying, and that sharper shot is shown beside it. A video of poor quality never
+starts ticked, because photo-cull doesn't look for a better one.
 
 ### Rescue a photo
 

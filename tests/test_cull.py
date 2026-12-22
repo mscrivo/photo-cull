@@ -80,6 +80,65 @@ def test(tmp_path):
         cull.main([str(d), "-o", str(d / "out")])
 
 
+def measure(folder, cache):
+    """Run only the first step of a scan. -> {file name: metrics}"""
+    stats = {str(p): p.stat() for p in sorted(folder.iterdir())}
+    return {Path(p).name: m for p, m in cull.score(stats, cache).items()}
+
+
+def test_damaged_cache(tmp_path):
+    d, cache = tmp_path / "in", tmp_path / "cache.json"
+    d.mkdir()
+    scene(1).save(d / "a.jpg")
+    for text in ('{"1|a.jpg|5|5": {"w": 1', "", "[]"):
+        cache.write_text(text, "utf-8")
+        assert measure(d, cache)["a.jpg"]["w"] == 1600
+        assert len(json.loads(cache.read_text("utf-8"))) == 1
+
+
+def test_saved_while_measuring(tmp_path):
+    """Closing the window stops the scan at once, so finished work has to be on disk before the end."""
+    d, cache = tmp_path / "in", tmp_path / "cache.json"
+    d.mkdir()
+    for n in range(3):
+        scene(n).resize((80, 60)).save(d / f"{n}.jpg")
+    saved = []
+
+    def watched(what, results, total):
+        for result in results:
+            yield result
+            if what == "photos":
+                saved.append(len(json.loads(cache.read_text("utf-8"))))
+
+    with patch("cull.SAVE_SECONDS", -1), patch("cull.progress", watched):
+        measure(d, cache)
+    assert saved == [1, 2, 3]
+
+
+def test_unreadable_is_retried(tmp_path):
+    d, cache = tmp_path / "in", tmp_path / "cache.json"
+    d.mkdir()
+    scene(1).save(d / "a.jpg")
+    (s,) = [p.stat() for p in d.iterdir()]
+    key = f"{cull.CACHE_VERSION}|{d / 'a.jpg'}|{s.st_size}|{s.st_mtime_ns}"
+    cache.write_text(json.dumps({key: {"error": "too big for an older version"}}), "utf-8")
+    assert "error" not in measure(d, cache)["a.jpg"]
+
+
+def test_very_large(tmp_path):
+    """Some phones make 200-megapixel photos, which are more than Pillow and czkawka accept by default."""
+    d, out = tmp_path.resolve() / "in", tmp_path.resolve() / "out"
+    d.mkdir()
+    scene(1).save(d / "small.jpg")
+    scene(1).resize((16320, 12240)).save(d / "huge.jpg", quality=80)
+    scene(2).save(d / "small2.jpg")
+    scene(2).resize((12000, 9000)).save(d / "large.jpg", quality=80)  # czkawka reads both this and its preview
+    r, name = scan(d, out)
+    similar = sorted(grouped(r, "similar", name))
+    assert similar == [("huge.jpg", ["small.jpg"]), ("large.jpg", ["small2.jpg"])], similar
+    assert not {"huge.jpg", "large.jpg"} & {name(p) for p, why in r["poor"].items() if "damaged or unreadable" in why}
+
+
 def test_heic(tmp_path):
     d, out = tmp_path.resolve() / "in", tmp_path.resolve() / "out"
     (d / "copy").mkdir(parents=True)

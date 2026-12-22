@@ -208,6 +208,20 @@ def test_better_shot(tmp_path):
     assert r.better(P["10.00.00"]) == [] and r.page("poor", "t").count(" checked>") == 0
 
 
+def test_poor_video(tmp_path):
+    """Nobody looked for a better video, so the user has to choose to remove it."""
+    t = tmp_path.resolve()
+    short, broken = t / "in" / "short.mp4", t / "in" / "broken.mp4"
+    short.parent.mkdir()
+    for p in (short, broken):
+        p.write_bytes(b"video")
+    metrics = {short: {"w": 1, "h": 1, "duration": 1.5}, broken: {"error": "unreadable"}}
+    save_report(t / "rep", metrics, poor={str(short): ["very short (1.5s)"], str(broken): ["damaged or unreadable"]})
+    page = Review(t / "rep", t / "q").page("poor", "t")
+    assert page.count('type="checkbox"') == 2 and " checked>" not in page
+    assert "better shot found" not in page, "it says that it looked for a better video"
+
+
 def test_in_browser(tmp_path, browser):
     """Click through the page, and check what happens to the files."""
     t = tmp_path.resolve()

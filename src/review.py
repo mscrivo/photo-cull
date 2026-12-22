@@ -190,9 +190,7 @@ class Review:
         )
 
     def save(self) -> None:
-        tmp = self.log.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.batches, indent=1), "utf-8")
-        os.replace(tmp, self.log)
+        cull.write_safely(self.log, json.dumps(self.batches, indent=1))
 
     def signature(self, path: str) -> np.ndarray | None:
         if path not in self.signatures:
@@ -404,7 +402,8 @@ class Review:
             figures = []
             for p in i["paths"]:
                 why = i["why"].get(p)
-                only_one = p in better and not better[p]  # poor, but there is no better shot to keep instead
+                # poor, but there is no better shot to keep instead. Videos are never compared, so they count too
+                only_one = kind == "poor" and not better.get(p)
                 ticked = bool(why) and p not in i["unsure"] and p not in i["kept_before"] and not only_one
                 if why and p in better:
                     why += " | no better shot found" if only_one else " | better shot found"
