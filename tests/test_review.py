@@ -230,6 +230,29 @@ def test_pictures_in_quarantine(library):
         assert get(f"{base}/full/{digest(a2)}") == library.before["a2.jpg"]
 
 
+def test_video_in_pieces(library):
+    """Browsers ask for the part of a video that they are about to play."""
+    video = library.src / "clip.mp4"
+    video.write_bytes(b"0123456789")
+    library.metrics[str(video)] = {"w": 1, "h": 1, "duration": 9}
+    library.report([library.similar])
+
+    def ask(wanted):
+        request = urllib.request.Request(
+            f"{base}/full/{digest(str(video))}", headers={"Range": wanted} if wanted else {}
+        )
+        with urllib.request.urlopen(request) as res:
+            assert res.status == 206 and res.headers["Content-Type"] == "video/mp4"
+            return res.read(), res.headers["Content-Range"]
+
+    with serving(library.review()) as base, patch("review.CHUNK", 4):
+        assert ask(None) == ask("bytes=0-") == (b"0123", "bytes 0-3/10"), "more than one piece at a time"
+        assert ask("bytes=4-") == (b"4567", "bytes 4-7/10")
+        assert ask("bytes=8-") == (b"89", "bytes 8-9/10")
+        assert ask("bytes=2-3") == (b"23", "bytes 2-3/10")
+        assert status(f"{base}/full/{digest(str(video))}", Range="bytes=10-") == 416
+
+
 def test_serves_nothing_else(library):
     with serving(library.review()) as base:
         assert status(base + "/full/nope") == status(base + "/full/") == 404

@@ -46,4 +46,39 @@ jobs:
           Write-Host $said
           if ($said -notmatch "(?m)^$([regex]::Escape($version))\s*$") { throw "It did not start as version $version" }
       # the Linux machines have no screen, which the folder picker needs
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} mise run check
+      - if: runner.os != 'Linux'
+        run: mise run check
+      - name: The same on Linux, and measure the coverage
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a mise run lint ::: coverage
+          coverage() { uv run --quiet --locked --group test coverage "$@"; }
+          { echo '## Test coverage'; coverage report --format=markdown; } >> "$GITHUB_STEP_SUMMARY"
+          total=$(coverage report --format=total)
+          if [ "$total" -ge 90 ]; then color=brightgreen; elif [ "$total" -ge 75 ]; then color=yellow; else color=red; fi
+          echo "{\"schemaVersion\": 1, \"label\": \"coverage\", \"message\": \"$total%\", \"color\": \"$color\"}" > "$RUNNER_TEMP/coverage.json"
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-badge
+          path: ${{ runner.temp }}/coverage.json
+          retention-days: 1
+  badge: # apart from the tests, because it may write to the repository. It runs no code from there
+    needs: check
+    if: always() && github.event_name == 'push' # also if GitHub had no Mac for the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-badge
+      - name: Save the coverage for the badge in the README, as the only file of the badges branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --initial-branch=badges
+          git add coverage.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --quiet -m 'Test coverage'
+          git push --quiet --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" badges

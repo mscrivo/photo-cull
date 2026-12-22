@@ -1,5 +1,8 @@
 # photo-cull
 
+[![Latest release](https://img.shields.io/github/v/release/mscrivo/photo-cull?label=release)](https://github.com/mscrivo/photo-cull/releases/latest)
+[![Test coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmscrivo%2Fphoto-cull%2Fbadges%2Fcoverage.json)](https://github.com/mscrivo/photo-cull/actions/workflows/check.yml?query=branch%3Amain)
+
 Took nine shots of the same sunset? photo-cull rounds up the duplicates, the almost-duplicates and the blurry mess in your
 photo folder, videos included. Then it lines them up in your web browser, and you pick the winners.
 
