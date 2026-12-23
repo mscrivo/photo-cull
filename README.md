@@ -4,14 +4,14 @@
 [![Test coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmscrivo%2Fphoto-cull%2Fbadges%2Fcoverage.json)](https://github.com/mscrivo/photo-cull/actions/workflows/check.yml?query=branch%3Amain)
 
 Took nine shots of the same sunset? photo-cull rounds up the duplicates, the almost-duplicates and the blurry mess in your
-photo folder, videos included. Then it lines them up in your web browser, and you pick the winners.
+photo folder, videos included. Then it lines them up in your web browser, and you pick the keepers.
 
 Your photos never leave your computer, and photo-cull never deletes anything. The rejects go to quarantine, and you can
-bring any of them back.
+bring any of them back. To permanently delete the photos, you delete them from the quarantine folder.
 
 ## What it looks like
 
-Similar shots go head to head, and photo-cull suggests a winner:
+Similar shots go head to head, and photo-cull suggests the better shot:
 
 ![Comparing three similar shots side by side](docs/compare.jpg)
 
@@ -25,7 +25,7 @@ Changed your mind? Everything you removed is here, ready to go back:
 
 ## Install
 
-It takes one line, and you only have to paste it.
+One line installers are available for each platform
 
 ### Windows 10 or 11
 
@@ -74,12 +74,12 @@ photo-cull works on 64-bit PCs and ARM with glibc 2.34 or newer, such as Ubuntu 
 ### About the installer
 
 The line downloads the [latest release](https://github.com/mscrivo/photo-cull/releases/latest) of photo-cull. On a Mac or
-Linux, it needs no administrator rights. To update photo-cull later, paste the same line again.
+Linux, it doesn't need administrator rights. To update photo-cull later, paste the same line again.
 
 The free tools are [uv](https://docs.astral.sh/uv/), which sets up a private copy of Python, [FFmpeg](https://ffmpeg.org/) and
 [Czkawka](https://github.com/qarmin/czkawka). On Windows, they are installed with winget.
 
-## Use
+## Usage
 
 1. Start photo-cull and choose the folder with your photos.
 2. Let it scan. The first scan can take a while, so go make a coffee. It changes nothing, and later scans only process new
@@ -122,12 +122,12 @@ The folder is called `photo-cull-quarantine` and is in your `Documents` folder:
 - On a Mac, iCloud may sync your `Documents` folder. If it does, the photos also take up space in iCloud until you empty
   the quarantine.
 
-### What it can read
+### Compatible File Types
 
 photo-cull reads JPG, PNG, GIF, HEIC, MP4 and MOV files. The picture and video of a Live Photo stick together, whether
 you keep them, remove them or put them back.
 
-### Come back for more
+### Re-run anytime
 
 Run photo-cull again whenever you've added photos. It remembers what you kept, even if you have since moved or renamed the
 files or emptied the quarantine. It only asks you about:
@@ -198,6 +198,7 @@ Do this before you empty the quarantine, because the script only covers files th
 
    This copies the script to your clipboard. On Linux, copying needs `wl-copy` or `xclip`. The script is also saved
    as `google-photos.js` in the quarantine folder.
+
 3. Open photos.google.com in your browser and press F12. On a Mac, press Option+Command+J in Chrome.
 4. Paste the script into the **Console** and press Enter, and a small panel appears.
 5. Click **Check**, which only looks and changes nothing.
@@ -237,6 +238,6 @@ All CC0 from Wikimedia Commons, some blurred or cropped for the demo:
 [Sunflower field at sunset](https://commons.wikimedia.org/wiki/File:Sunflower_field_at_sunset.jpg),
 [Sunflower field in late afternoon sun with cloudy sky in Munich, Germany](https://commons.wikimedia.org/wiki/File:Sunflower_field_in_late_afternoon_sun_with_cloudy_sky_in_Munich,_Germany.jpg),
 [Big Sunflower waiting for a Visitor](https://commons.wikimedia.org/wiki/File:Big_Sunflower_waiting_for_a_Visitor.jpg),
-[Boats-sailboats-harbor-harbour (23697998574)](https://commons.wikimedia.org/wiki/File:Boats-sailboats-harbor-harbour_(23697998574).jpg),
-[Cobourg Harbour, July 2018 (8)](https://commons.wikimedia.org/wiki/File:Cobourg_Harbour,_July_2018_(8).jpg),
+[Boats-sailboats-harbor-harbour (23697998574)](<https://commons.wikimedia.org/wiki/File:Boats-sailboats-harbor-harbour_(23697998574).jpg>),
+[Cobourg Harbour, July 2018 (8)](<https://commons.wikimedia.org/wiki/File:Cobourg_Harbour,_July_2018_(8).jpg>),
 [Coffee steaming in a mug](https://commons.wikimedia.org/wiki/File:Coffee_steaming_in_a_mug.jpg).
