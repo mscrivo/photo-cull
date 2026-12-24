@@ -124,7 +124,7 @@ The folder is called `photo-cull-quarantine` and is in your `Documents` folder:
 
 ### Compatible File Types
 
-photo-cull reads JPG, PNG, GIF, HEIC, MP4 and MOV files. The picture and video of a Live Photo stick together, whether
+photo-cull reads JPG, PNG, GIF, WebP, HEIC, MP4 and MOV files. The picture and video of a Live Photo stick together, whether
 you keep them, remove them or put them back.
 
 ### Re-run anytime

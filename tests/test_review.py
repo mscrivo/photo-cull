@@ -306,6 +306,22 @@ def test_live_photo(tmp_path):
     assert both() == (False, False) and r.undo()["moved"] == 2 and both() == (True, True)
 
 
+def test_webp_in_browser(browser, tmp_path):
+    t = tmp_path.resolve()
+    photo = t / "in" / "a.webp"
+    photo.parent.mkdir()
+    scene(1).save(photo)
+    save_report(t / "rep", {photo: cull.analyze_photo(photo)}, poor={str(photo): ["blurry"]})
+    with serving(Review(t / "rep", t / "q")) as base:
+        page = browser.new_page()
+        page.goto(base)
+        url = f"/full/{digest(str(photo))}"
+        width = page.evaluate(
+            "async src => { const i = new Image(); i.src = src; await i.decode(); return i.width }", url
+        )
+        assert width == 1600
+
+
 def test_better_shot(tmp_path):
     t = tmp_path.resolve()
     src = t / "in"

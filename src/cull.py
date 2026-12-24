@@ -34,7 +34,7 @@ register_heif_opener()  # to open HEIC photos
 Image.MAX_IMAGE_PIXELS = 250_000_000  # Pillow refuses twice this. Its own limit is too low for 200-megapixel phones
 
 HEIC = {".heic", ".heif"}
-PHOTO = {".jpg", ".jpeg", ".png", ".gif"} | HEIC
+PHOTO = {".jpg", ".jpeg", ".png", ".gif", ".webp"} | HEIC
 VIDEO = {".mp4", ".mov"}
 MEDIA = PHOTO | VIDEO
 
