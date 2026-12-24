@@ -203,6 +203,28 @@ def test_heic(tmp_path):
     assert str(d / "IMG_3.mov") in r["files"] and len(list((out / "heic-previews").iterdir())) == 4
 
 
+def test_webp(tmp_path):
+    d, out = tmp_path.resolve() / "in", tmp_path.resolve() / "out"
+    (d / "copy").mkdir(parents=True)
+    ex = Image.Exif()
+    ex.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2024:05:06 07:08:09"
+    scene(1).save(d / "taken.jpg", exif=ex, quality=95)
+    scene(1).save(d / "converted.webp", lossless=True)
+    scene(2).save(d / "saved.WEBP", exif=ex)
+    shutil.copy2(d / "saved.WEBP", d / "copy" / "saved.WEBP")
+    scene(3).filter(ImageFilter.GaussianBlur(12)).save(d / "blurry.webp")
+    (d / "bad.webp").write_bytes(b"nope")
+    r, name = scan(d, out)
+    assert grouped(r, "exact", name) == [("copy/saved.WEBP", ["saved.WEBP"])], r["groups"]
+    assert grouped(r, "similar", name) == [("taken.jpg", ["converted.webp"])], r["groups"]
+    assert {name(p): w for p, w in r["poor"].items()} == {
+        "bad.webp": ["damaged or unreadable"],
+        "blurry.webp": ["blurry"],
+    }, r["poor"]
+    assert r["files"][str(d / "copy" / "saved.WEBP")]["capture_time"] == "2024:05:06 07:08:09"
+    assert cull.thumb_path(str(d / "converted.webp"), out).exists()
+
+
 def test_unsure():
     m: dict[str, cull.Metrics] = {
         n: {"w": 10, "h": 10, "taken": t, "sharp": s}
