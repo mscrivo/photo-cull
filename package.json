@@ -2,7 +2,7 @@
   "private": true,
   "description": "Front-end checks only: nothing here is needed to run photo-cull",
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "markdownlint-cli2": "0.25.0",
     "typescript": "7.1.2"
   }
