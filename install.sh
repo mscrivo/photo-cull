@@ -45,20 +45,20 @@ main() {
     case ${mac:+mac-}$(uname -m) in
         mac-arm64)
             czkawka='12.0.2 3362df5776b209b6365482768bc960e5a853f1b554787954c4a4c64e90bc2c75'
-            ffmpeg='v8.1.3-2 d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f'
+            ffmpeg='v8.1.4-1 351dd6c83ddf1645faf00e837160ee8f63f64b34722baf593aa10c84c6471d7f'
             czkawka_file=mac_czkawka_cli_arm64
             ffmpeg_file=portable_macarm64-gpl.tar.xz
             ;;
         mac-*) die 'this needs a Mac with Apple silicon (M1 or later). There is no ready-made Czkawka for Intel Macs.' ;;
         x86_64)
             czkawka='12.0.2 61e7e8ac3f42338957ddc0739df653b9df6ff2958cab3b4cce14663b39c40843'
-            ffmpeg='v8.1.3-2 1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6'
+            ffmpeg='v8.1.4-1 76c57d490b07fdcba9b36f1537350a7dae02fc3680a11563b113e8a3057f3d55'
             czkawka_file=linux_czkawka_cli_x86_64
             ffmpeg_file=portable_linux64-gpl.tar.xz
             ;;
         aarch64 | arm64)
             czkawka='12.0.2 3a65408ca30036cf1cd993112bde6288e13c870842d12131dee8b4e435325c38'
-            ffmpeg='v8.1.3-2 6522585818059cc886363fb1dee86ac9b8579fec3b914337fb92974ef9eb9884'
+            ffmpeg='v8.1.4-1 78a8a7b1f7fd26fa963f90961fba5aa8d58dc944c352ede54b0629808d02dfc8'
             czkawka_file=linux_czkawka_cli_arm64
             ffmpeg_file=portable_linuxarm64-gpl.tar.xz
             ;;
