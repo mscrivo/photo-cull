@@ -166,44 +166,26 @@ photo-cull scans the folder as usual after it sorts the files.
 
 ## Optional: also remove them from Google Photos
 
-This part is for people whose Google Photos holds the same original files as the folder they scanned. It is more technical
-than the rest, because you paste a script into your browser. Read these points first:
+This part is for people whose Google Photos holds the same original files as the folder they scanned. You don't need it
+otherwise. Read these points first:
 
 - Deleting on the web can also delete the copy on phones that back up to the account.
-- Google has no official way to do this. The script uses undocumented web requests, worked out by
-  [Google Photos Toolkit](https://github.com/xob0t/Google-Photos-Toolkit) (MIT), and may stop working at any time.
+- Google has no official way to do this. photo-cull gives you a script that uses undocumented web requests, worked out by
+  [Google Photos Toolkit](https://github.com/xob0t/Google-Photos-Toolkit) (MIT), and may stop working at any time. Browsers
+  don't let photo-cull run it on Google's page, so you paste it there yourself.
 - The script only finds files that are exactly the same. Copies that Google or another service changed are reported as not
   found.
 - If your folder still has an identical copy of a removed file, the script leaves that file out. Google stores identical
   files once, so removing it there also removes the copy you kept.
+- The script only covers files from the folder you scanned this time. For files from another folder, scan that one again.
 
 Do this before you empty the quarantine, because the script only covers files that are still in it.
 
-1. Open PowerShell on Windows, or a terminal on a Mac or Linux.
-2. Paste the lines for your computer, but replace `FOLDER` with the path of your photo folder. Then press Enter.
-
-   On Windows:
-
-   ```powershell
-   cd "$env:LOCALAPPDATA\Programs\photo-cull"
-   uv run src/google_photos.py "$HOME\Documents\photo-cull-quarantine" "FOLDER"
-   ```
-
-   On a Mac or Linux:
-
-   ```shell
-   cd ~/.local/share/photo-cull
-   PATH="$PWD/tools:$PATH" uv run src/google_photos.py ~/Documents/photo-cull-quarantine "FOLDER"
-   ```
-
-   This copies the script to your clipboard. On Linux, copying needs `wl-copy` or `xclip`. The script is also saved
-   as `google-photos.js` in the quarantine folder.
-
-3. Open photos.google.com in your browser and press F12. On a Mac, press Option+Command+J in Chrome.
-4. Paste the script into the **Console** and press Enter, and a small panel appears.
-5. Click **Check**, which only looks and changes nothing.
-6. Click **Trash 10** for a trial run with 10 files.
-7. If the result is right, click **Trash all** to do the rest.
+1. Open the **Quarantine** tab and click **Also remove from Google Photos**.
+2. Click **Copy script and open Google Photos**, and follow the steps shown there to paste the script.
+3. In the small panel that appears, click **Check**, which only looks and changes nothing.
+4. Click **Trash 10** for a trial run with 10 files.
+5. If the result is right, click **Trash all** to do the rest.
 
 **Put back** restores the files that the panel moved to the trash.
 

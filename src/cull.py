@@ -471,6 +471,7 @@ def thumb(path: str, outdir: Path) -> None:
 
 def write_report(
     outdir: Path,
+    folders: list[Path],
     files: Mapping[str, int],
     metrics: Mapping[str, Metrics],
     groups: list[Group],
@@ -504,6 +505,7 @@ def write_report(
         json.dumps(
             {
                 "summary": summary,
+                "folders": [str(f) for f in folders],
                 "groups": groups,
                 "poor": poor,
                 "live": live,
@@ -615,7 +617,7 @@ def main(argv: list[str] | None = None) -> None:
     poor = {p: why for p in files if p not in rejected and (why := problems(metrics[p]))}
     poor = dict(sorted(poor.items(), key=lambda kv: metrics[kv[0]].get("sharp", -1)))
     step(5, "preparing the review")
-    print(json.dumps(write_report(outdir, files, metrics, groups, poor, live), indent=1))
+    print(json.dumps(write_report(outdir, roots, files, metrics, groups, poor, live), indent=1))
     breakdown(files, metrics, groups, poor)
 
 

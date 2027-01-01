@@ -34,6 +34,8 @@
   {% if kind == "quarantine" and groups %}
   <p class="quiet">These files still take up {{ space }}. To free it up, open the folder and delete what is in it. You can't put files back after that.
     <button id="open-quarantine">Open quarantine folder</button></p>
+  <p class="quiet">Does Google Photos have the same files? Do this before you empty the quarantine.
+    <button id="google-photos">Also remove from Google Photos</button></p>
   {% endif %}
   <p class="quiet">The quarantine is in <span class="path">{{ folder }}</span>. {{ sync_note }}</p>
   </div>
@@ -90,6 +92,27 @@
     <button id="undo">Undo last page ({{ undo }} removed)</button>
     {% endif %}
   </footer>
+
+  <dialog id="google" aria-labelledby="google-title">
+    <h2 id="google-title">Also remove from Google Photos</h2>
+    <p>This looks for the files in quarantine in your Google Photos and moves them to its trash. It only finds files that
+      are exactly the same.</p>
+    <p><b>Phones that back up to the account may delete their copies too.</b> Google has no official way to do this, so it
+      takes a script that you paste yourself, and it may stop working at any time.</p>
+    <p id="google-status" role="status"></p>
+    <ol>
+      <li><button id="google-copy" class="primary" disabled>Copy script and open Google Photos</button></li>
+      <li>In the Google Photos tab, sign in if it asks. Then press <kbd id="console-keys"></kbd> to open the browser's console.
+        <span id="safari-help" hidden>If nothing happens, first turn on <b>Show features for web developers</b> in Safari's
+        settings, under <b>Advanced</b>.</span></li>
+      <li>Click in the console, paste and press Enter. If the browser warns you about pasting, type
+        <kbd>allow pasting</kbd>, press Enter and paste again. The warning is a good one: never paste a script there that
+        you don't trust.</li>
+      <li>A small panel appears in the corner of the page. Click <b>Check</b>, which changes nothing, then <b>Trash 10</b> to
+        try it with 10 files. If the result is right, click <b>Trash all</b>.</li>
+    </ol>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
 
   <dialog id="viewer" aria-label="Compare">
     <div id="bar">

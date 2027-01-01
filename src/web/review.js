@@ -93,7 +93,7 @@ function refresh() {
 /**
  * @param {string} url
  * @param {object} body
- * @returns {Promise<{ moved: number, failed: string[] }>}
+ * @returns {Promise<any>} what the server answers to this url; see do_POST in review.py
  */
 async function post(url, body) {
   const response = await fetch(url, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify(body) });
@@ -153,6 +153,51 @@ for (const button of $('.open')) {
   button.addEventListener('click', () => openOutside('/open', { path: button.dataset.path }));
 }
 document.getElementById('open-quarantine')?.addEventListener('click', () => openOutside('/open-quarantine', {}));
+
+// --- Google Photos: a page can't run anything on another site, so the user has to paste the script there
+
+const copyScript = /** @type {HTMLButtonElement} */ (byId('google-copy'));
+const googleStatus = byId('google-status');
+const onMac = navigator.userAgent.includes('Mac');
+const inFirefox = navigator.userAgent.includes('Firefox');
+const inSafari = onMac && !inFirefox && !navigator.userAgent.includes('Chrome');
+byId('console-keys').textContent =
+  (onMac ? 'Option+Command+' : 'Ctrl+Shift+') + (inFirefox ? 'K' : inSafari ? 'C' : 'J');
+byId('safari-help').hidden = !inSafari;
+let script = '';
+
+$buttons('#google-photos')[0]?.addEventListener('click', async (event) => {
+  const opener = /** @type {HTMLButtonElement} */ (event.currentTarget);
+  /** @type {HTMLDialogElement} */ (byId('google')).showModal();
+  opener.disabled = true; // until this is done, also if the dialog is closed
+  copyScript.disabled = true;
+  googleStatus.textContent = 'Reading the files in quarantine. With many videos this can take a few minutes…';
+  try {
+    const { files, kept, elsewhere, ...answer } = await post('/google-photos', {});
+    script = answer.script;
+    copyScript.disabled = !files;
+    googleStatus.textContent = [
+      `Files to look for: ${files}.`,
+      kept && `Left out because your folder still has an identical copy: ${kept}.`,
+      elsewhere && `Left out because they came from a folder you didn't scan this time: ${elsewhere}.`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  } catch (/** @type {any} */ error) {
+    googleStatus.textContent = error.message;
+  }
+  opener.disabled = false;
+});
+copyScript.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(script);
+  } catch {
+    googleStatus.textContent =
+      'The browser did not allow copying the script. Allow it, or open this page in another browser.';
+    return;
+  }
+  open('https://photos.google.com/', '_blank', 'noopener,noreferrer');
+});
 
 // --- the full-screen viewer
 

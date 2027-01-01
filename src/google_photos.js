@@ -1,4 +1,4 @@
-// Paste into the browser console on photos.google.com. Looks up the fingerprints below and, only when you click,
+// Pasted into the browser console on photos.google.com. Looks up the fingerprints below and, only when you click,
 // moves the matches to Google's trash. Uses Google Photos' undocumented web requests, as worked out by
 // https://github.com/xob0t/Google-Photos-Toolkit (MIT), so it may stop working if Google changes them.
 (() => {
