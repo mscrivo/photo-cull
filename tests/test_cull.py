@@ -31,6 +31,7 @@ def scan(folder, out):
     """Run cull.py. -> its report, and a function that shortens the paths in it"""
     cull.main([str(folder), "-o", str(out)])
     report = json.loads((out / "report.json").read_text("utf-8"))
+    assert report["folders"] == [str(folder)]
     return report, lambda p: Path(p).relative_to(folder).as_posix()
 
 

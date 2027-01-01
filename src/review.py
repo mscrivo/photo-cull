@@ -39,6 +39,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from PIL import Image, ImageOps
 
 import cull
+import google_photos
 from cull import AnyPath, FileInfo, digest, ext
 from database import Database, Kept
 
@@ -167,6 +168,7 @@ class Review:
         self.sync_note = sync_note(self.quarantine)
         data = json.loads((self.report / "report.json").read_text("utf-8"))
         self.files: dict[str, FileInfo] = data["files"]
+        self.folders = [Path(f) for f in data.get("folders", [])]  # missing up to 0.10.0
         self.ids = {digest(p): p for p in self.files}
         if any(self.quarantine.is_relative_to(d) for d in {Path(p).parent for p in self.files}):
             raise SystemExit("The quarantine folder must be outside the scanned folders")
@@ -271,6 +273,12 @@ class Review:
             back = {now[p] for p in paths if not os.path.exists(now[p])}
             self.database.put_back([(b["id"], m["from"]) for b in self.batches for m in b["moves"] if m["to"] in back])
             return res
+
+    def google_photos(self) -> google_photos.Prepared:
+        if not self.folders:
+            raise ValueError("The last scan was made by an older photo-cull. Scan again first.")
+        with self.lock:  # nothing may be put back while this compares the quarantine with the library
+            return google_photos.prepare([(m["from"], m["to"]) for m in self.in_quarantine()], self.folders)
 
     def waiting(self) -> dict[str, list[Waiting]]:
         """-> {kind: pending(kind)}"""
@@ -592,6 +600,8 @@ def serve(review: Review, port: int) -> ThreadingHTTPServer:
                     return self.reply(200, review.undo())
                 if self.path == "/restore":
                     return self.reply(200, review.restore(b["ticked"]))
+                if self.path == "/google-photos":
+                    return self.reply(200, review.google_photos())
                 if self.path == "/open-quarantine":
                     # deleting is left to the user: Windows can skip its Recycle Bin without saying so
                     review.quarantine.mkdir(parents=True, exist_ok=True)

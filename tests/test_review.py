@@ -24,7 +24,13 @@ def save_report(folder, metrics, groups=(), poor=None, live=None):
     """Write the report.json that cull.py would. `metrics` is {path: what was measured}."""
     folder.mkdir(exist_ok=True)
     files = {str(p): {**m, "bytes": Path(p).stat().st_size} for p, m in metrics.items()}
-    report = {"files": files, "groups": list(groups), "poor": poor or {}, "live": live or {}}
+    report = {
+        "folders": [str(folder.parent / "in")],
+        "files": files,
+        "groups": list(groups),
+        "poor": poor or {},
+        "live": live or {},
+    }
     (folder / "report.json").write_text(json.dumps(report), "utf-8")
 
 
